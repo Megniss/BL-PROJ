@@ -101,6 +101,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/swap-requests', [SwapRequestController::class, 'store'])->middleware('throttle:20,1');
     Route::get('/swap-requests/incoming', [SwapRequestController::class, 'incoming']);
     Route::get('/swap-requests/outgoing', [SwapRequestController::class, 'outgoing']);
+    Route::get('/swap-requests/{swap}/choices', [SwapRequestController::class, 'choices']);
+    Route::patch('/swap-requests/{swap}/pick', [SwapRequestController::class, 'pick']);
     Route::patch('/swap-requests/{swap}/accept', [SwapRequestController::class, 'accept']);
     Route::patch('/swap-requests/{swap}/decline', [SwapRequestController::class, 'decline']);
     Route::delete('/swap-requests/{swap}', [SwapRequestController::class, 'destroy']);

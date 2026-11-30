@@ -26,13 +26,28 @@
           <div v-for="req in pending" :key="'req-' + req.id" class="notif-item notif-swap unread">
             <span class="notif-icon" aria-hidden="true">⇄</span>
             <div class="notif-body">
-              <p class="notif-msg">
+              <!-- man jāapstiprina īpašnieka izvēle -->
+              <p v-if="req.stage === 'confirm'" class="notif-msg">
+                <strong>{{ req.owner?.name }}</strong> {{ t('swap.choseFromYou') }}
+                <strong>{{ req.offered_book?.title }}</strong> {{ t('dash.for') }}
+                <strong>{{ req.wanted_book?.title }}</strong>.
+              </p>
+              <!-- man jāizvēlas grāmata -->
+              <p v-else-if="req.stage === 'pick'" class="notif-msg">
+                <strong>{{ req.requester?.name }}</strong> {{ t('notif.wants') }}
+                <strong>{{ req.wanted_book?.title }}</strong>
+                {{ t('swap.letsYouChoose') }}
+              </p>
+              <p v-else class="notif-msg">
                 <strong>{{ req.requester?.name }}</strong> {{ t('notif.wants') }}
                 <strong>{{ req.wanted_book?.title }}</strong> {{ t('notif.andOffers') }}
                 <strong>{{ req.offered_book?.title }}</strong>.
               </p>
               <div class="notif-swap-actions">
-                <button class="btn btn-primary btn-sm" :disabled="busy" @click.stop="answerSwap(req, 'accept')">{{ t('notif.accept') }}</button>
+                <button v-if="req.stage === 'pick'" class="btn btn-primary btn-sm" @click.stop="goPick(req)" data-testid="notif-pick">🎲 {{ t('swap.chooseBook') }}</button>
+                <button v-else class="btn btn-primary btn-sm" :disabled="busy" @click.stop="answerSwap(req, 'accept')">
+                  {{ req.stage === 'confirm' ? '✓ ' + t('swap.confirm') : t('notif.accept') }}
+                </button>
                 <button class="btn btn-outline-secondary btn-sm" :disabled="busy" @click.stop="answerSwap(req, 'decline')">{{ t('notif.decline') }}</button>
               </div>
             </div>
@@ -222,12 +237,20 @@ export default {
       }
     },
 
+    // izvēle notiek My Library lapā, tur atveras logs ar grāmatām
+    goPick(req) {
+      this.open = false
+      this.$router.push({ name: 'dashboard', query: { pick: req.id } })
+    },
+
     icon(kind) {
       return {
         message: '✉️',
         swap_accepted: '✅',
         swap_declined: '↩️',
         swap_unavailable: '⚠️',
+        swap_picked: '🎲',
+        swap_choice_declined: '↩️',
         book_review: '🔍',
         book_deleted: '🗑️',
         support_reply: '💬',
@@ -238,21 +261,26 @@ export default {
     // teksts lietotāja valodā. vecajiem paziņojumiem bez vajadzīgajiem laukiem - saglabātais angļu teksts
     text(n) {
       const d = n.data || {}
+      // noraidīja pirms īpašnieks izvēlējās grāmatu - piedāvātās nav
+      const kind = n.kind === 'swap_declined' && !d.offered_book && d.wanted_book ? 'swap_declined_open' : n.kind
       const params = {
         message: { name: d.sender_name },
         swap_accepted: { book: d.wanted_book },
         swap_declined: { book: d.offered_book },
+        swap_declined_open: { book: d.wanted_book },
         swap_unavailable: { book: d.book },
+        swap_picked: { name: d.owner_name, book: d.offered_book, wanted: d.wanted_book },
+        swap_choice_declined: { name: d.requester_name, book: d.wanted_book },
         book_review: { book: d.book },
         book_deleted: { book: d.book },
         // iemeslu rāda lietotāja valodā
         support_reply: { subject: d.category && d.category !== 'other' ? this.t('support.cat.' + d.category) : d.subject },
         wishlist: { book: d.book },
-      }[n.kind]
+      }[kind]
 
       if (!params || Object.values(params).some(v => !v)) return d.message || ''
 
-      let s = this.t('notif.k.' + n.kind)
+      let s = this.t('notif.k.' + kind)
       for (const [k, v] of Object.entries(params)) s = s.replace('{' + k + '}', v)
       return s
     },

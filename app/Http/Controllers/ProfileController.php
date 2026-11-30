@@ -359,11 +359,14 @@ class ProfileController extends Controller
         ]));
 
         // gaidošie pieprasījumi tikai pirmajā lapā, "ielādēt vēl" tos nevajag
+        // īpašniekam: jāpieņem vai jāizvēlas grāmata. pieprasītājam: jāapstiprina īpašnieka izvēle
         $pending = $page->currentPage() === 1
-            ? SwapRequest::whereIn('wanted_book_id', $user->books()->pluck('id'))
-                ->where('owner_dismissed', false)
-                ->where('status', 'pending')
-                ->with(['requester:id,name', 'wantedBook:id,title', 'offeredBook:id,title'])
+            ? SwapRequest::where('status', 'pending')
+                ->where(fn($q) => $q
+                    ->where(fn($o) => $o->where('owner_id', $user->id)->where('owner_dismissed', false)
+                        ->where(fn($s) => $s->where('open_offer', false)->orWhereNull('offered_book_id')))
+                    ->orWhere(fn($r) => $r->where('requester_id', $user->id)->where('open_offer', true)->whereNotNull('offered_book_id')))
+                ->with(['requester:id,name', 'owner:id,name', 'wantedBook:id,title', 'offeredBook:id,title'])
                 ->latest()
                 ->get()
             : [];
@@ -383,6 +386,8 @@ class ProfileController extends Controller
             'SwapAccepted' => 'swap_accepted',
             'SwapDeclined' => 'swap_declined',
             'SwapUnavailable' => 'swap_unavailable',
+            'SwapPicked' => 'swap_picked',
+            'SwapChoiceDeclined' => 'swap_choice_declined',
             'BookUnderReview' => 'book_review',
             'BookDeletedByAdmin' => 'book_deleted',
             'SupportReply' => 'support_reply',
@@ -402,7 +407,8 @@ class ProfileController extends Controller
             'wishlist' => isset($data['book'], $data['author'])
                 ? '/browse?' . http_build_query(['title' => $data['book'], 'author' => $data['author']])
                 : '/browse',
-            'swap_accepted', 'swap_declined', 'swap_unavailable', 'book_review', 'book_deleted' => '/dashboard',
+            'swap_accepted', 'swap_declined', 'swap_unavailable', 'swap_picked', 'swap_choice_declined',
+            'book_review', 'book_deleted' => '/dashboard',
             default => null,
         };
     }

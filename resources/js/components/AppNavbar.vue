@@ -72,6 +72,7 @@
             <template v-else>
               <button class="nav-dropdown-item" @click="go('profile')">{{ t('nav.profile') }}</button>
               <button class="nav-dropdown-item" @click="go('dashboard')">{{ t('nav.myLibrary') }}</button>
+              <button class="nav-dropdown-item" @click="go('wishlist')">{{ t('nav.wishlist') }}</button>
               <button class="nav-dropdown-item" @click="go('browse')">{{ t('nav.browse') }}</button>
               <button class="nav-dropdown-item" @click="go('messages')">{{ t('nav.messages') }}</button>
               <button v-if="!authStore.user?.is_admin" class="nav-dropdown-item" @click="go('support')">{{ t('nav.support') }}</button>
@@ -105,6 +106,7 @@
         <template v-else>
           <button class="nav-mob-link" @click="go('profile')">{{ t('nav.profile') }}</button>
           <button class="nav-mob-link" @click="go('dashboard')">{{ t('nav.myLibrary') }}</button>
+          <button class="nav-mob-link" @click="go('wishlist')">{{ t('nav.wishlist') }}</button>
           <button class="nav-mob-link" @click="go('browse')">{{ t('nav.browse') }}</button>
           <button class="nav-mob-link" @click="go('messages')">{{ t('nav.messages') }}</button>
           <button v-if="!authStore.user?.is_admin" class="nav-mob-link" @click="go('support')">{{ t('nav.support') }}</button>

@@ -139,6 +139,7 @@
     :sending="swapModal.sending"
     :error="swapModal.error"
     :success="swapModal.success"
+    :owner-fallback="profile?.name"
     @update:selected-book-id="swapModal.selectedBookId = $event"
     @close="closeSwapModal"
     @send="sendSwapRequest"
@@ -313,7 +314,7 @@ export default {
       this.swapModal.sending = true
       try {
         await axios.post('/api/swap-requests', {
-          offered_book_id: this.swapModal.selectedBookId,
+          offered_book_id: this.swapModal.selectedBookId || null,
           wanted_book_id:  this.swapModal.wantedBook.id,
         })
         this.profile.library = this.profile.library.filter(b => b.id !== this.swapModal.wantedBook.id)

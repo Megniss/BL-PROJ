@@ -24,6 +24,12 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
+    path: '/wishlist',
+    name: 'wishlist',
+    component: () => import('../components/Wishlist.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: '/profile',
     name: 'profile',
     component: () => import('../components/Profile.vue'),

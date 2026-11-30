@@ -354,7 +354,7 @@ export default {
       this.swapModal.sending = true
       try {
         await axios.post('/api/swap-requests', {
-          offered_book_id: this.swapModal.selectedBookId,
+          offered_book_id: this.swapModal.selectedBookId || null,
           wanted_book_id: this.swapModal.wantedBook.id,
         })
         // noņem no visiem trim sarakstiem uzreiz

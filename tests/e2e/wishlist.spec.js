@@ -1,15 +1,45 @@
 import { test, expect } from '@playwright/test'
 import { loginAndWait, logout } from './helpers.js'
 
+// vēlmes pievieno /wishlist lapā
+async function addWish(page, title, author) {
+  await page.goto('/wishlist')
+  const form = page.getByTestId('wishlist')
+  await form.locator('#wish-title').fill(title)
+  await form.locator('#wish-author').fill(author)
+  await form.getByRole('button', { name: '+ Add' }).click()
+}
+
+// slēdzis "rādīt profilā" iestatījumos. jāpagaida kamēr ielādē profilu, citādi klikšķis to pārraksta
+async function setWishlistPublic(page, on) {
+  const loaded = page.waitForResponse(r => r.url().endsWith('/api/profile'))
+  await page.goto('/settings')
+  await loaded
+  await page.waitForLoadState('networkidle')
+  const box = page.getByTestId('privacy-wishlist')
+  if ((await box.isChecked()) !== on) {
+    await page.locator('.privacy-toggle', { hasText: 'wishlist' }).click()
+    await page.waitForResponse(r => r.url().includes('/api/profile/privacy'))
+  }
+  await expect(box).toBeChecked({ checked: on })
+}
+
 // pēdējais fails (alfabētiski), jo pievieno jaunu grāmatu un mainītu citu testu skaitus
 test('vēlmju saraksts - kad kāds pievieno grāmatu, nāk paziņojums', async ({ page }) => {
   // zane pievieno grāmatu, kuras nevienam nav
   await loginAndWait(page, 'zane@e2e.test')
-  const wish = page.getByTestId('wishlist')
-  await wish.locator('#wish-title').fill('Sniegavīrs')
-  await wish.locator('#wish-author').fill('Jo Nesbo')
-  await wish.getByRole('button', { name: '+ Add' }).click()
-  const item = wish.getByTestId('wish-item')
+  // izvēlnē ir saite uz vēlmju sarakstu
+  await page.locator('.nav-avatar-btn').click()
+  await page.locator('.nav-dropdown-item', { hasText: 'Wishlist' }).click()
+  await expect(page).toHaveURL(/\/wishlist/)
+
+  await addWish(page, 'Sniegavīrs', 'Jo Nesbo')
+  // nevienam nav - parādās popup
+  const popup = page.getByTestId('wish-missing')
+  await expect(popup).toContainText('Nobody has this book yet')
+  await popup.getByRole('button', { name: 'Got it' }).click()
+  await expect(popup).toHaveCount(0)
+  const item = page.getByTestId('wish-item')
   await expect(item).toContainText('Sniegavīrs')
   await expect(item).toContainText('Waiting')
 
@@ -27,7 +57,11 @@ test('vēlmju saraksts - kad kāds pievieno grāmatu, nāk paziņojums', async (
   // zane redz paziņojumu un pieejamo eksemplāru
   await logout(page)
   await loginAndWait(page, 'zane@e2e.test')
+  await page.goto('/wishlist')
   await expect(page.getByTestId('wish-item')).toContainText('1 available')
+  // filtrs "Pieejamas"
+  await page.locator('.wl-pill', { hasText: 'Available' }).click()
+  await expect(page.getByTestId('wish-item')).toHaveCount(1)
 
   await page.getByTestId('notif-bell').click()
   const notif = page.getByTestId('notif-item').first()
@@ -49,44 +83,32 @@ test('vēlmju saraksts - kad kāds pievieno grāmatu, nāk paziņojums', async (
 test('redzu, kas meklē manu grāmatu, un varu piedāvāt apmaiņu', async ({ page }) => {
   // līga meklē mazo princi un paslēpj savu sarakstu
   await loginAndWait(page, 'liga@e2e.test')
-  const wish = page.getByTestId('wishlist')
-  await wish.locator('#wish-title').fill('Mazais Princis')
-  await wish.locator('#wish-author').fill('Sent Ekziperi')
-  await wish.getByRole('button', { name: '+ Add' }).click()
-  await expect(wish.getByTestId('wish-item')).toContainText('MazaisPrincis')
-
-  await page.goto('/settings')
-  const toggle = page.locator('.privacy-toggle', { hasText: 'wishlist' })
-  // pagaida kamēr iestatījumi ielādēti
-  await page.waitForLoadState('networkidle')
-  await toggle.click()
-  await page.waitForResponse(r => r.url().includes('/api/profile/privacy'))
-  await expect(page.getByTestId('privacy-wishlist')).not.toBeChecked()
+  await addWish(page, 'Mazais Princis', 'Sent Ekziperi')
+  await expect(page.getByTestId('wish-item')).toContainText('MazaisPrincis')
+  // annai tā ir, tāpēc popup nav
+  await expect(page.getByTestId('wish-missing')).toHaveCount(0)
+  await setWishlistPublic(page, false)
 
   // annai redz tikai skaitu, bez vārda
   await logout(page)
   await loginAndWait(page, 'anna@e2e.test')
   const card = page.locator('.book-card', { hasText: 'MazaisPrincis' })
   await card.getByTestId('wanted-badge').click()
-  const modal = page.locator('.modal-card', { hasText: 'Who is looking for this book' })
-  await expect(modal).toContainText('+ 1 more with a private wishlist')
-  await expect(modal.locator('.wanted-row')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/wishlist\?tab=wanted/)
+  const wanted = page.getByTestId('wanted-book').filter({ hasText: 'MazaisPrincis' })
+  await expect(wanted).toContainText('+ 1 more with a private wishlist')
+  await expect(wanted.locator('.wanted-row')).toHaveCount(0)
 
   // līga atkal atļauj rādīt
   await logout(page)
   await loginAndWait(page, 'liga@e2e.test')
-  await page.goto('/settings')
-  // jāpagaida kamēr ielādē saglabāto vērtību, citādi klikšķis to pārraksta
-  await expect(page.getByTestId('privacy-wishlist')).not.toBeChecked()
-  await toggle.click()
-  await page.waitForResponse(r => r.url().includes('/api/profile/privacy'))
-  await expect(page.getByTestId('privacy-wishlist')).toBeChecked()
+  await setWishlistPublic(page, true)
 
   // anna piedāvā savu grāmatu un pretī izvēlas Bille
   await logout(page)
   await loginAndWait(page, 'anna@e2e.test')
   await card.getByTestId('wanted-badge').click()
-  await modal.locator('.wanted-row', { hasText: 'Līga Kalniņa' }).getByRole('link', { name: '⇄ Offer' }).click()
+  await wanted.locator('.wanted-row', { hasText: 'Līga Kalniņa' }).getByRole('link', { name: '⇄ Offer' }).click()
 
   await expect(page).toHaveURL(/\/users\/\d+\?offer=/)
   const offer = page.locator('.modal-card', { hasText: 'Offer a swap' })

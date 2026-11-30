@@ -364,7 +364,7 @@
               <span class="swap-id">#{{ s.id }}</span>
               <span class="swap-when" :class="{ 'swap-when-stale': s.days_waiting >= 7 }">{{ swapWhen(s) }}</span>
               <div class="swap-actions">
-                <button v-if="s.status === 'pending'" class="ab btn btn-sm btn-outline-success" @click="acceptSwap(s)">{{ t('admin.btn.accept') }}</button>
+                <button v-if="s.status === 'pending' && s.stage !== 'pick'" class="ab btn btn-sm btn-outline-success" @click="acceptSwap(s)">{{ t('admin.btn.accept') }}</button>
                 <button v-if="s.status === 'pending'" class="ab btn btn-sm btn-outline-warning" @click="declineSwap(s)">{{ t('admin.btn.decline') }}</button>
                 <button class="ab btn btn-sm btn-outline-danger" @click="deleteSwap(s)">{{ t('admin.btn.delete') }}</button>
               </div>
@@ -387,7 +387,7 @@
                     <span v-if="['UnderReview', 'Removed'].includes(side.book.status)" class="swap-flag swap-flag-red">{{ t('books.status.' + side.book.status) || side.book.status }}</span>
                   </div>
                 </div>
-                <p v-else class="swap-book-gone">{{ t('admin.swap.bookDeleted') }}</p>
+                <p v-else class="swap-book-gone">{{ noBookText(s, side.key) }}</p>
               </div>
               <div class="swap-arrow" aria-hidden="true">⇄</div>
             </div>
@@ -422,7 +422,7 @@
                 </span>
               </td>
               <td :data-label="t('admin.col.status')">{{ t('admin.status.' + s.status) }}<template v-if="s.status === 'pending'"> · {{ swapWhen(s) }}</template></td>
-              <td :data-label="t('admin.swap.requesterGives')">{{ s.offered ? s.offered.title + ' (' + s.offered.author + ')' : t('admin.swap.bookDeleted') }}</td>
+              <td :data-label="t('admin.swap.requesterGives')">{{ s.offered ? s.offered.title + ' (' + s.offered.author + ')' : noBookText(s, 'r') }}</td>
               <td :data-label="t('admin.swap.ownerGives')">{{ s.wanted ? s.wanted.title + ' (' + s.wanted.author + ')' : t('admin.swap.bookDeleted') }}</td>
               <td :data-label="t('admin.swap.created')">{{ fmtDate(s.created_at) }}</td>
               <td v-if="s.status !== 'pending'" :data-label="t('admin.swap.closed')">{{ swapClosedText(s) }}<template v-if="s.closed_at"> · {{ fmtDate(s.closed_at) }}</template></td>
@@ -432,7 +432,7 @@
                 </span>
               </td>
               <td class="ab-col">
-                <button v-if="s.status === 'pending'" class="ab btn btn-sm btn-outline-success" @click="acceptSwap(s)">{{ t('admin.btn.accept') }}</button>
+                <button v-if="s.status === 'pending' && s.stage !== 'pick'" class="ab btn btn-sm btn-outline-success" @click="acceptSwap(s)">{{ t('admin.btn.accept') }}</button>
                 <button v-if="s.status === 'pending'" class="ab btn btn-sm btn-outline-warning" @click="declineSwap(s)">{{ t('admin.btn.decline') }}</button>
               </td>
               <td class="ab-col">
@@ -1322,6 +1322,13 @@ export default {
         { key: 'r', role: 'admin.swap.requesterGives', user: s.requester, book: s.offered },
         { key: 'o', role: 'admin.swap.ownerGives', user: s.owner, book: s.wanted },
       ]
+    },
+
+    // grāmatas nav: vai nu dzēsta, vai īpašnieks vēl izvēlas no pieprasītāja grāmatām
+    noBookText(s, side) {
+      if (side === 'r' && s.open_offer && s.status === 'pending') return this.t('admin.swap.ownerPicking')
+      if (side === 'r' && s.open_offer && s.status === 'declined' && !s.offered) return this.t('admin.swap.notPicked')
+      return this.t('admin.swap.bookDeleted')
     },
 
     swapWhen(s) {

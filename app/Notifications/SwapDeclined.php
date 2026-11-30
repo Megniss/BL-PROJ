@@ -10,6 +10,7 @@ use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 // pieprasījums noraidīts, grāmata atkal brīva
+// offeredBook var būt null, ja īpašnieks noraidīja vēl neizvēlējies grāmatu
 class SwapDeclined extends Notification implements ShouldQueue
 {
     use Queueable;
@@ -23,23 +24,30 @@ class SwapDeclined extends Notification implements ShouldQueue
 
     public function toDatabase(object $notifiable): array
     {
+        $offered = $this->swap->offeredBook?->title;
         return [
-            'message' => "Your swap request was declined. \"{$this->swap->offeredBook->title}\" is available again.",
+            'message' => $offered
+                ? "Your swap request was declined. \"{$offered}\" is available again."
+                : "Your swap request for \"{$this->swap->wantedBook->title}\" was declined.",
             'wanted_book' => $this->swap->wantedBook->title,
-            'offered_book' => $this->swap->offeredBook->title,
+            'offered_book' => $offered,
             'swap_id' => $this->swap->id,
         ];
     }
 
     public function toMail(object $notifiable): MailMessage
     {
-        return (new MailMessage)
+        $mail = (new MailMessage)
             ->subject('BookLoop - Swap Request Declined')
             ->greeting("Hi " . Md::escape($notifiable->name) . "!")
             ->line("Unfortunately your swap request was declined.")
-            ->line("You wanted: **" . Md::escape($this->swap->wantedBook->title) . "** by " . Md::escape($this->swap->wantedBook->author))
-            ->line("Your book **" . Md::escape($this->swap->offeredBook->title) . "** is available again.")
-            ->action('Browse Other Books', url('/browse'))
+            ->line("You wanted: **" . Md::escape($this->swap->wantedBook->title) . "** by " . Md::escape($this->swap->wantedBook->author));
+
+        if ($this->swap->offeredBook) {
+            $mail->line("Your book **" . Md::escape($this->swap->offeredBook->title) . "** is available again.");
+        }
+
+        return $mail->action('Browse Other Books', url('/browse'))
             ->line('Thanks for using BookLoop!');
     }
 }

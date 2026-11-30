@@ -49,6 +49,52 @@ test('īpašnieks var noraidīt pieprasījumu', async ({ page }) => {
   await expect(page.locator('.book-card', { hasText: 'Fausts' })).toBeVisible()
 })
 
+// edgars nezina ko piedāvāt - ļauj īpašniekam izvēlēties
+async function sendOpenRequest(page, search, owner) {
+  await loginAndWait(page, 'edgars@e2e.test')
+  await page.goto('/browse?search=' + search)
+  await page.locator('.book-card:not(.skeleton-card)').first().click()
+  await page.locator('.copy-row', { hasText: owner }).locator('.btn-swap').click()
+  await page.getByTestId('swap-let-choose').click()
+  await page.getByRole('button', { name: 'Send Request' }).click()
+  await expect(page.getByText('Request Sent!')).toBeVisible()
+}
+
+test('nezinu ko piedāvāt - zane izvēlas, edgars izvēli noraida', async ({ page }) => {
+  await sendOpenRequest(page, 'Fausts', 'Zane Ozoliņa')
+  await page.goto('/dashboard')
+  const sent = page.getByTestId('outgoing-swap').filter({ hasText: 'Fausts' }).first()
+  await expect(sent).toContainText('Waiting for Zane Ozoliņa to choose')
+
+  // zane caur zvaniņu atver izvēli
+  await logout(page)
+  await loginAndWait(page, 'zane@e2e.test')
+  await page.getByTestId('notif-bell').click()
+  await page.getByTestId('notif-pick').click()
+  const pick = page.getByTestId('pick-modal')
+  await expect(pick).toContainText("Choose from Edgars Kalns's books")
+  await pick.locator('.swap-book-option', { hasText: 'Kaija' }).click()
+  await pick.getByTestId('pick-send').click()
+  await expect(pick).toHaveCount(0)
+  await expect(page.getByTestId('incoming-swap').filter({ hasText: 'Kaija' })).toContainText('Waiting for Edgars Kalns to confirm')
+
+  // edgars redz izvēli un noraida
+  await logout(page)
+  await loginAndWait(page, 'edgars@e2e.test')
+  const confirm = page.getByTestId('outgoing-swap').filter({ hasText: 'chose your' })
+  await expect(confirm).toContainText('Zane Ozoliņa chose your Kaija for Fausts')
+  await confirm.getByTestId('reject-swap').click()
+  await expect(page.getByTestId('outgoing-swap').filter({ hasText: 'chose your' })).toHaveCount(0)
+  await expect(page.locator('.book-card', { hasText: 'Kaija' })).toContainText('Available')
+
+  // zanei paziņojums, grāmata atkal brīva
+  await logout(page)
+  await loginAndWait(page, 'zane@e2e.test')
+  await expect(page.locator('.book-card', { hasText: 'Fausts' })).toContainText('Available')
+  await page.getByTestId('notif-bell').click()
+  await expect(page.getByTestId('notif-item').first()).toContainText('Edgars Kalns declined your choice')
+})
+
 test('pieņemta apmaiņa samaina grāmatas, un to var novērtēt', async ({ page }) => {
   await sendRequest(page)
 
@@ -76,4 +122,37 @@ test('pieņemta apmaiņa samaina grāmatas, un to var novērtēt', async ({ page
   // rate pogas vairs nav, rāda 4 zvaigznes
   await expect(page.getByRole('button', { name: 'Rate' })).toHaveCount(0)
   await expect(page.getByText('★★★★☆')).toBeVisible()
+})
+
+// pēc iepriekšējā testa fausts ir edgaram, kaija zanei - apmaina atpakaļ
+test('nezinu ko piedāvāt - zane izvēlas, edgars apstiprina zvaniņā', async ({ page }) => {
+  await sendOpenRequest(page, 'Kaija', 'Zane Ozoliņa')
+
+  await logout(page)
+  await loginAndWait(page, 'zane@e2e.test')
+  await page.getByTestId('incoming-swap').filter({ hasText: 'Edgars Kalns' }).getByTestId('pick-open').click()
+  const pick = page.getByTestId('pick-modal')
+  await pick.locator('.swap-book-option', { hasText: 'Fausts' }).click()
+  await pick.getByTestId('pick-send').click()
+  await expect(pick).toHaveCount(0)
+
+  await logout(page)
+  await loginAndWait(page, 'edgars@e2e.test')
+  await page.getByTestId('notif-bell').click()
+  const req = page.locator('.notif-swap', { hasText: 'chose your' })
+  await expect(req).toContainText('Zane Ozoliņa chose your Fausts for Kaija')
+  await req.getByRole('button', { name: '✓ Confirm' }).click()
+  await expect(req).toHaveCount(0)
+
+  // grāmatas samainītas
+  await page.keyboard.press('Escape')
+  await page.goto('/dashboard')
+  await expect(page.locator('.book-card', { hasText: 'Kaija' })).toBeVisible()
+  await expect(page.locator('.book-card', { hasText: 'Fausts' })).toHaveCount(0)
+
+  await logout(page)
+  await loginAndWait(page, 'zane@e2e.test')
+  await expect(page.locator('.book-card', { hasText: 'Fausts' })).toBeVisible()
+  await page.getByTestId('notif-bell').click()
+  await expect(page.getByTestId('notif-item').first()).toContainText('You get "Fausts"')
 })

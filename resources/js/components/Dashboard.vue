@@ -45,16 +45,33 @@
       <template v-if="pendingIncoming.length > 0">
         <h2 class="dash-section-title mb-3">{{ t('dash.receivedReqs') }}</h2>
         <div class="d-flex flex-column gap-2 mb-4">
-          <div v-for="req in pendingIncoming" :key="'in-'+req.id" class="card border">
+          <div v-for="req in pendingIncoming" :key="'in-'+req.id" class="card border" data-testid="incoming-swap">
             <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-3 p-3">
-              <p class="mb-0 small flex-grow-1">
+              <!-- parasts pieprasījums -->
+              <p v-if="req.stage === 'answer'" class="mb-0 small flex-grow-1">
                 <strong>{{ req.requester.name }}</strong> {{ t('notif.wants') }}
                 <strong>{{ req.wanted_book.title }}</strong> {{ t('notif.andOffers') }}
                 <strong>{{ req.offered_book.title }}</strong>.
               </p>
+              <!-- pieprasītājs ļauj man izvēlēties -->
+              <p v-else-if="req.stage === 'pick'" class="mb-0 small flex-grow-1">
+                <strong>{{ req.requester.name }}</strong> {{ t('notif.wants') }}
+                <strong>{{ req.wanted_book.title }}</strong>
+                {{ t('swap.letsYouChoose') }}
+              </p>
+              <!-- es jau izvēlējos, gaidu apstiprinājumu -->
+              <div v-else class="flex-grow-1">
+                <p class="mb-2 small">
+                  {{ t('swap.youChose') }} <strong>{{ req.offered_book.title }}</strong> {{ t('dash.for') }}
+                  <strong>{{ req.wanted_book.title }}</strong>.
+                </p>
+                <span class="tag tag-yellow">⏳ {{ t('swap.waitingConfirm').replace('{name}', req.requester.name) }}</span>
+              </div>
+
               <div class="d-flex gap-2">
-                <button class="btn btn-primary btn-sm" @click="acceptSwap(req)">{{ t('notif.accept') }}</button>
-                <button class="btn btn-outline-secondary btn-sm" @click="declineSwap(req)">{{ t('notif.decline') }}</button>
+                <button v-if="req.stage === 'answer'" class="btn btn-primary btn-sm" @click="acceptSwap(req)">{{ t('notif.accept') }}</button>
+                <button v-if="req.stage === 'pick'" class="btn btn-primary btn-sm" @click="openPick(req)" data-testid="pick-open">🎲 {{ t('swap.chooseBook') }}</button>
+                <button class="btn btn-outline-secondary btn-sm" @click="declineSwap(req)">{{ req.stage === 'confirm' ? t('dash.cancel') : t('notif.decline') }}</button>
               </div>
             </div>
           </div>
@@ -64,18 +81,36 @@
       <template v-if="outgoing.length > 0">
         <h2 class="dash-section-title mb-3">{{ t('dash.sentReqs') }}</h2>
         <div class="d-flex flex-column gap-2 mb-4">
-          <div v-for="req in outgoing" :key="req.id" class="card border">
+          <div v-for="req in outgoing" :key="req.id" class="card border" :class="{ 'swap-confirm-card': req.stage === 'confirm' }" data-testid="outgoing-swap">
             <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-3 p-3">
               <div class="flex-grow-1">
-                <p class="mb-2 small">
+                <!-- īpašnieks izvēlējās manu grāmatu - jāapstiprina -->
+                <p v-if="req.stage === 'confirm'" class="mb-2 small">
+                  <strong>{{ req.owner?.name }}</strong> {{ t('swap.choseFromYou') }}
+                  <strong>{{ req.offered_book.title }}</strong> {{ t('dash.for') }}
+                  <strong>{{ req.wanted_book.title }}</strong>.
+                </p>
+                <!-- vēl nav izvēlēta grāmata -->
+                <p v-else-if="!req.offered_book" class="mb-2 small">
+                  {{ t('swap.youAskedFor') }} <strong>{{ req.wanted_book.title }}</strong>
+                  ({{ t('dash.ownedBy') }} <strong>{{ req.owner?.name }}</strong>)
+                  {{ req.status === 'pending' ? t('swap.theyChoose') : '' }}
+                </p>
+                <p v-else class="mb-2 small">
                   {{ t('dash.youOffered') }} <strong>{{ req.offered_book.title }}</strong> {{ t('dash.for') }}
                   <strong>{{ req.wanted_book.title }}</strong>
-                  ({{ t('dash.ownedBy') }} <strong>{{ req.wanted_book.user?.name }}</strong>).
+                  ({{ t('dash.ownedBy') }} <strong>{{ req.owner?.name }}</strong>).
                 </p>
-                <span class="tag" :class="statusClass(req.status)">{{ req.status }}</span>
+                <span v-if="req.stage === 'confirm'" class="tag tag-yellow">❗ {{ t('swap.yourTurn') }}</span>
+                <span v-else-if="req.stage === 'pick'" class="tag tag-yellow">⏳ {{ t('swap.waitingPick').replace('{name}', req.owner?.name) }}</span>
+                <span v-else class="tag" :class="statusClass(req.status)">{{ req.status }}</span>
               </div>
-              <div>
-                <button v-if="req.status === 'pending'" class="btn-dismiss btn-cancel" @click="cancelSwap(req)">{{ t('dash.cancel') }}</button>
+              <div class="d-flex gap-2">
+                <template v-if="req.stage === 'confirm'">
+                  <button class="btn btn-primary btn-sm" @click="acceptSwap(req)" data-testid="confirm-swap">✓ {{ t('swap.confirm') }}</button>
+                  <button class="btn btn-outline-secondary btn-sm" @click="declineSwap(req)" data-testid="reject-swap">{{ t('notif.decline') }}</button>
+                </template>
+                <button v-else-if="req.status === 'pending'" class="btn-dismiss btn-cancel" @click="cancelSwap(req)">{{ t('dash.cancel') }}</button>
                 <button v-else class="btn-dismiss" @click="dismissSwap(req)">{{ t('dash.dismiss') }}</button>
               </div>
             </div>
@@ -109,70 +144,16 @@
                 <span class="tag" :class="conditionClass(book.condition)">{{ book.condition }}</span>
               </div>
               <!-- citi meklē šo grāmatu savā vēlmju sarakstā -->
-              <button
+              <router-link
                 v-if="book.wanted_count > 0"
-                type="button"
                 class="wanted-badge mt-2"
-                @click="wantedBook = book"
+                :to="{ name: 'wishlist', query: { tab: 'wanted', book: book.id } }"
                 data-testid="wanted-badge"
-              >♥ {{ t('wish.wantedBy').replace('{n}', book.wanted_count) }}</button>
+              >♥ {{ t('wish.wantedBy').replace('{n}', book.wanted_count) }}</router-link>
             </div>
           </div>
         </div>
       </div>
-
-      <!-- vēlmju saraksts - grāmatas, ko meklēju -->
-      <section class="wishlist-section" data-testid="wishlist">
-        <h2 class="dash-section-title mb-1">♡ {{ t('wish.title') }}</h2>
-        <p class="dashboard-sub small mb-3">{{ t('wish.sub') }}</p>
-
-        <form class="wishlist-form" @submit.prevent="addWish">
-          <AutocompleteInput
-            id="wish-title"
-            v-model="wishForm.title"
-            url="/api/books/autocomplete"
-            :placeholder="t('modal.fieldTitle')"
-            :aria-label="t('modal.fieldTitle')"
-            :disabled-when="item => item.mine"
-            @select="b => { wishForm.title = b.title; wishForm.author = b.author }"
-          >
-            <template #default="{ item }">
-              <span class="fw-semibold">{{ item.title }}</span>
-              <span class="text-muted"> - {{ item.author }}</span>
-              <span v-if="item.mine" class="autocomplete-note">{{ t('copies.iHaveShort') }}</span>
-            </template>
-          </AutocompleteInput>
-          <AutocompleteInput
-            id="wish-author"
-            v-model="wishForm.author"
-            url="/api/books/authors"
-            :placeholder="t('modal.fieldAuthor')"
-            :aria-label="t('modal.fieldAuthor')"
-            @select="a => wishForm.author = a"
-          />
-          <button type="submit" class="btn btn-primary" :disabled="wishSaving || !wishForm.title.trim() || !wishForm.author.trim()">
-            + {{ t('wish.add') }}
-          </button>
-        </form>
-        <div v-if="wishError" class="alert alert-danger py-2 px-3 mt-2 mb-0" role="alert">{{ wishError }}</div>
-
-        <p v-if="!wishlist.length" class="wishlist-empty">{{ t('wish.empty') }}</p>
-        <ul v-else class="wishlist-list">
-          <li v-for="w in wishlist" :key="w.id" class="wishlist-item" data-testid="wish-item">
-            <div class="wishlist-info">
-              <span class="fw-semibold">{{ w.title }}</span>
-              <span class="text-muted"> - {{ w.author }}</span>
-            </div>
-            <router-link
-              v-if="w.available > 0"
-              class="tag tag-green wishlist-avail"
-              :to="{ name: 'browse', query: { title: w.title, author: w.author } }"
-            >{{ t('wish.available').replace('{n}', w.available) }} →</router-link>
-            <span v-else class="tag wishlist-wait">{{ t('wish.waiting') }}</span>
-            <button class="btn-dismiss" :aria-label="t('wish.remove') + ' ' + w.title" @click="removeWish(w)">✕</button>
-          </li>
-        </ul>
-      </section>
     </div>
 
     <div v-if="showModal" class="modal-overlay" @click.self="closeModal" role="dialog" aria-modal="true" aria-labelledby="book-modal-title">
@@ -276,34 +257,48 @@
       </div>
     </div>
 
-    <!-- kas meklē šo grāmatu -->
-    <div v-if="wantedBook" class="modal-overlay" @click.self="wantedBook = null" role="dialog" aria-modal="true" aria-labelledby="wanted-title">
-      <div class="modal-card modal-card--sm">
-        <h2 class="modal-title mb-1" id="wanted-title">♥ {{ t('wish.wantedTitle') }}</h2>
-        <p class="modal-desc mb-3"><strong>{{ wantedBook.title }}</strong> - {{ wantedBook.author }}</p>
+    <AppFooter />
 
-        <ul class="wanted-list">
-          <li v-for="u in wantedBook.wanted_by" :key="u.id" class="wanted-row">
-            <router-link :to="{ name: 'userProfile', params: { id: u.id } }" class="owner-link fw-semibold">{{ u.name }}</router-link>
-            <router-link
-              v-if="wantedBook.status === 'Available'"
-              class="btn btn-sm btn-primary"
-              :to="{ name: 'userProfile', params: { id: u.id }, query: { offer: wantedBook.id } }"
-            >⇄ {{ t('wish.offer') }}</router-link>
-          </li>
-        </ul>
-        <p v-if="wantedBook.wanted_count > wantedBook.wanted_by.length" class="text-muted small mb-0">
-          {{ t('wish.wantedPrivate').replace('{n}', wantedBook.wanted_count - wantedBook.wanted_by.length) }}
-        </p>
-        <p v-if="wantedBook.status !== 'Available'" class="text-muted small mt-2 mb-0">{{ t('wish.notAvailableNow') }}</p>
+    <!-- izvēlos grāmatu no pieprasītāja bibliotēkas -->
+    <Teleport to="body">
+      <div v-if="pick.req" class="modal-overlay" @click.self="closePick" role="dialog" aria-modal="true" aria-labelledby="pick-title" data-testid="pick-modal">
+        <div class="modal-card">
+          <h2 class="modal-title mb-2" id="pick-title">🎲 {{ t('swap.pickTitle').replace('{name}', pick.req.requester.name) }}</h2>
+          <p class="modal-desc mb-3">
+            {{ t('swap.pickDesc').replace('{name}', pick.req.requester.name) }} <strong>{{ pick.req.wanted_book.title }}</strong>.
+          </p>
 
-        <div class="d-flex justify-content-end mt-3">
-          <button class="btn btn-outline-secondary" @click="wantedBook = null">{{ t('bookDetail.close') }}</button>
+          <p v-if="pick.loading" class="text-muted small">{{ t('dash.loading') }}</p>
+          <p v-else-if="!pick.books.length" class="swap-hint">{{ t('swap.pickNothing').replace('{name}', pick.req.requester.name) }}</p>
+          <div v-else class="swap-book-list mb-3">
+            <div
+              v-for="book in pick.books"
+              :key="book.id"
+              class="swap-book-option"
+              :class="{ selected: pick.bookId === book.id }"
+              role="button"
+              tabindex="0"
+              @click="pick.bookId = book.id"
+              @keyup.enter="pick.bookId = book.id"
+            >
+              <div class="swap-book-info">
+                <strong>{{ book.title }}</strong>
+                <span>{{ book.author }} · {{ book.condition }}</span>
+              </div>
+              <span class="tag tag-green" v-if="pick.bookId === book.id">✓ {{ t('up.selected') }}</span>
+            </div>
+          </div>
+
+          <div v-if="pick.error" class="alert alert-danger py-2 px-3 mb-3" role="alert">{{ pick.error }}</div>
+          <div class="d-flex justify-content-end gap-2">
+            <button class="btn btn-outline-secondary" @click="closePick">{{ t('up.cancel') }}</button>
+            <button class="btn btn-primary" :disabled="!pick.bookId || pick.sending" @click="sendPick" data-testid="pick-send">
+              {{ pick.sending ? t('up.sending') : t('swap.pickSend') }}
+            </button>
+          </div>
         </div>
       </div>
-    </div>
-
-    <AppFooter />
+    </Teleport>
 
     <!-- jautājums par 2FA pēc reģistrācijas vai pirmā login -->
     <div v-if="showTwoFactorPrompt" class="modal-overlay">
@@ -363,11 +358,7 @@ export default {
       coverFile: null,
       coverPreview: null,
       coverRemoved: false,
-      wishlist: [],
-      wishForm: { title: '', author: '' },
-      wishSaving: false,
-      wishError: '',
-      wantedBook: null,
+      pick: { req: null, books: [], bookId: null, loading: false, sending: false, error: '' },
     }
   },
 
@@ -382,11 +373,21 @@ export default {
     },
   },
 
-  mounted() {
-    this.fetchAll()
+  async mounted() {
     // zvaniņā pieņēma/noraidīja apmaiņu - atjaunojam sarakstus bez ielādes ekrāna
     this._onSwapsChanged = () => this.fetchAll(true)
     window.addEventListener('bookloop:swaps-changed', this._onSwapsChanged)
+    await this.fetchAll()
+    this.openPickFromQuery()
+  },
+
+  watch: {
+    // jau esot dashboard lapā, uzspiež zvaniņā "izvēlēties"
+    async '$route.query.pick'(v) {
+      if (!v) return
+      await this.fetchAll(true)
+      this.openPickFromQuery()
+    },
   },
 
   beforeUnmount() {
@@ -409,15 +410,13 @@ export default {
       if (!silent) this.loading = true
       this.fetchError = ''
       try {
-        const [books, incoming, outgoing, msgCount, wishes] = await Promise.all([
+        const [books, incoming, outgoing, msgCount] = await Promise.all([
           axios.get('/api/books'),
           axios.get('/api/swap-requests/incoming'),
           axios.get('/api/swap-requests/outgoing'),
           axios.get('/api/messages/unread-count'),
-          axios.get('/api/wishlist'),
         ])
         this.books = books.data
-        this.wishlist = wishes.data
         this.incoming = incoming.data
         this.outgoing = outgoing.data
         this.unreadMessages = msgCount.data.count
@@ -457,6 +456,47 @@ export default {
         window.dispatchEvent(new Event('bookloop:notifs-refresh'))
       } catch (err) {
         this.flashError(err.response?.data?.message || this.t('dash.genericError'))
+      }
+    },
+
+    // no zvaniņa atnāk ar ?pick=id
+    openPickFromQuery() {
+      const id = Number(this.$route.query.pick)
+      if (!id) return
+      const req = this.pendingIncoming.find(r => r.id === id && r.stage === 'pick')
+      if (req) this.openPick(req)
+      this.$router.replace({ query: {} })
+    },
+
+    async openPick(req) {
+      this.pick = { req, books: [], bookId: null, loading: true, sending: false, error: '' }
+      try {
+        const { data } = await axios.get(`/api/swap-requests/${req.id}/choices`)
+        this.pick.books = data
+      } catch (err) {
+        this.pick.error = err.response?.data?.message || this.t('dash.genericError')
+      } finally {
+        this.pick.loading = false
+      }
+    },
+
+    closePick() {
+      this.pick.req = null
+    },
+
+    async sendPick() {
+      this.pick.error = ''
+      this.pick.sending = true
+      try {
+        await axios.patch(`/api/swap-requests/${this.pick.req.id}/pick`, { book_id: this.pick.bookId })
+        this.pick.req = null
+        showToast(this.t('swap.pickSent'))
+        await this.fetchAll(true)
+        window.dispatchEvent(new Event('bookloop:notifs-refresh'))
+      } catch (err) {
+        this.pick.error = err.response?.data?.message || this.t('dash.genericError')
+      } finally {
+        this.pick.sending = false
       }
     },
 
@@ -555,9 +595,6 @@ export default {
           const { data } = await axios.post('/api/books', this.form)
           this.books.unshift(data)
           savedBook = this.books[0]
-          // serveris to izņēma no vēlmju saraksta
-          const same = (a, b) => a.toLowerCase() === b.toLowerCase()
-          this.wishlist = this.wishlist.filter(w => !(same(w.title, data.title) && same(w.author, data.author)))
         }
 
         // vāka augšupielāde / noņemšana ir atsevišķs pieprasījums
@@ -582,33 +619,6 @@ export default {
         }
       } finally {
         this.saving = false
-      }
-    },
-
-    async addWish() {
-      this.wishError = ''
-      this.wishSaving = true
-      try {
-        await axios.post('/api/wishlist', this.wishForm)
-        this.wishForm = { title: '', author: '' }
-        // pārlādē, lai redz cik eksemplāru jau ir pieejami
-        const { data } = await axios.get('/api/wishlist')
-        this.wishlist = data
-        showToast(this.t('wish.added'))
-      } catch (err) {
-        const errors = err.response?.data?.errors
-        this.wishError = errors ? Object.values(errors).flat()[0] : (err.response?.data?.message || this.t('dash.genericError'))
-      } finally {
-        this.wishSaving = false
-      }
-    },
-
-    async removeWish(w) {
-      try {
-        await axios.delete(`/api/wishlist/${w.id}`)
-        this.wishlist = this.wishlist.filter(x => x.id !== w.id)
-      } catch (err) {
-        this.flashError(err.response?.data?.message || this.t('dash.genericError'))
       }
     },
 

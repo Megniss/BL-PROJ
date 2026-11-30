@@ -81,6 +81,13 @@ class WishlistController extends Controller
 
         $item = $user->wishlist()->create($data);
 
+        // vai kādam vispār ir šī grāmata (frontā rāda popup, ja nav)
+        $item->exists_anywhere = Book::where('status', '!=', 'Removed')
+            ->where('user_id', '!=', $user->id)
+            ->whereRaw('lower(title) = ?', [mb_strtolower($data['title'])])
+            ->whereRaw('lower(author) = ?', [mb_strtolower($data['author'])])
+            ->exists();
+
         return response()->json($item, 201);
     }
 

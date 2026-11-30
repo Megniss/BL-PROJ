@@ -10,6 +10,7 @@ use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 // kad maiņas pieprasījums pieņemts
+// parasti saņem pieprasītājs, bet ja īpašnieks izvēlējās grāmatu un pieprasītājs apstiprināja - saņem īpašnieks
 class SwapAccepted extends Notification implements ShouldQueue
 {
     use Queueable;
@@ -21,24 +22,36 @@ class SwapAccepted extends Notification implements ShouldQueue
         return ['database', 'mail'];
     }
 
+    // ko šis cilvēks saņēma un ko atdeva
+    private function books(object $notifiable): array
+    {
+        $isOwner = $notifiable->id === $this->swap->owner_id;
+        return $isOwner
+            ? [$this->swap->offeredBook, $this->swap->wantedBook]
+            : [$this->swap->wantedBook, $this->swap->offeredBook];
+    }
+
     public function toDatabase(object $notifiable): array
     {
+        [$got, $gave] = $this->books($notifiable);
         return [
-            'message' => "Your swap request was accepted! You received \"{$this->swap->wantedBook->title}\".",
-            'wanted_book' => $this->swap->wantedBook->title,
-            'offered_book' => $this->swap->offeredBook->title,
+            'message' => "Your swap was accepted! You received \"{$got->title}\".",
+            // wanted_book = ko saņem (frontend tekstam "You get {book}")
+            'wanted_book' => $got->title,
+            'offered_book' => $gave->title,
             'swap_id' => $this->swap->id,
         ];
     }
 
     public function toMail(object $notifiable): MailMessage
     {
+        [$got, $gave] = $this->books($notifiable);
         return (new MailMessage)
             ->subject('BookLoop - Swap Accepted!')
             ->greeting("Hi " . Md::escape($notifiable->name) . "!")
-            ->line("Great news - your swap request was accepted.")
-            ->line("You received: **" . Md::escape($this->swap->wantedBook->title) . "** by " . Md::escape($this->swap->wantedBook->author))
-            ->line("You gave away: **" . Md::escape($this->swap->offeredBook->title) . "** by " . Md::escape($this->swap->offeredBook->author))
+            ->line("Great news - your swap was accepted.")
+            ->line("You received: **" . Md::escape($got->title) . "** by " . Md::escape($got->author))
+            ->line("You gave away: **" . Md::escape($gave->title) . "** by " . Md::escape($gave->author))
             ->action('Go to BookLoop', url('/dashboard'))
             ->line('Thanks for using BookLoop!');
     }

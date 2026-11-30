@@ -214,6 +214,8 @@ class AdminController extends Controller
         return response()->json($swaps->map(fn($s) => [
             'id' => $s->id,
             'status' => $s->status,
+            'stage' => $s->stage,
+            'open_offer' => $s->open_offer,
             'closed_by' => $s->closed_by,
             'created_at' => $s->created_at,
             'closed_at' => $s->closed_at,
@@ -262,33 +264,12 @@ class AdminController extends Controller
             return response()->json(['message' => 'This request is no longer pending.'], 422);
         }
 
-        $requesterId = $swap->requester_id;
-        $ownerId = $swap->owner_id;
+        // īpašnieks vēl nav izvēlējies grāmatu - nav ko mainīt
+        if (!$swap->offered_book_id) {
+            return response()->json(['message' => 'The owner has not chosen a book yet.'], 422);
+        }
 
-        DB::transaction(function () use ($swap, $requesterId, $ownerId) {
-            Book::where('id', $swap->offered_book_id)->update(['user_id' => $ownerId, 'status' => 'Available']);
-            Book::where('id', $swap->wanted_book_id)->update(['user_id' => $requesterId, 'status' => 'Available']);
-            $swap->update(['status' => 'accepted', ...SwapRequest::closedBy('admin')]);
-
-            // noraida konfliktējošos
-            $conflicting = SwapRequest::where('id', '!=', $swap->id)
-                ->where('status', 'pending')
-                ->where(function ($q) use ($swap) {
-                    $q->whereIn('offered_book_id', [$swap->offered_book_id, $swap->wanted_book_id])
-                      ->orWhereIn('wanted_book_id', [$swap->offered_book_id, $swap->wanted_book_id]);
-                })->get(['id', 'offered_book_id', 'wanted_book_id']);
-
-            if ($conflicting->isNotEmpty()) {
-                $bookIdsToFree = $conflicting
-                    ->flatMap(fn($s) => [$s->offered_book_id, $s->wanted_book_id])
-                    ->unique()->diff([$swap->offered_book_id, $swap->wanted_book_id])->values();
-
-                SwapRequest::whereIn('id', $conflicting->pluck('id'))->update(['status' => 'declined', ...SwapRequest::closedBy('system')]);
-                if ($bookIdsToFree->isNotEmpty()) {
-                    Book::whereIn('id', $bookIdsToFree)->update(['status' => 'Available']);
-                }
-            }
-        });
+        $swap->complete('admin');
 
         try {
             User::find($swap->requester_id)->notify(new SwapAccepted($swap));
@@ -304,11 +285,7 @@ class AdminController extends Controller
             return response()->json(['message' => 'This request is no longer pending.'], 422);
         }
 
-        DB::transaction(function () use ($swap) {
-            Book::where('id', $swap->offered_book_id)->update(['status' => 'Available']);
-            Book::where('id', $swap->wanted_book_id)->update(['status' => 'Available']);
-            $swap->update(['status' => 'declined', ...SwapRequest::closedBy('admin')]);
-        });
+        $swap->release('admin');
 
         try {
             User::find($swap->requester_id)->notify(new SwapDeclined($swap));

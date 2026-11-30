@@ -43,6 +43,19 @@ class WishlistTest extends TestCase
         $this->assertDatabaseCount('wishlists', 0);
     }
 
+    // frontam vajag zināt, vai grāmata vispār kādam ir (popup)
+    public function test_store_says_if_book_exists_anywhere(): void
+    {
+        $owner = User::factory()->create();
+        $user = User::factory()->create();
+        $this->addBook($owner, 'Bille', 'Vizma Belševica')->assertCreated();
+
+        $this->actingAs($user)->postJson('/api/wishlist', ['title' => 'bille', 'author' => 'vizma belševica'])
+            ->assertCreated()->assertJsonPath('exists_anywhere', true);
+        $this->actingAs($user)->postJson('/api/wishlist', ['title' => 'Nav Tādas', 'author' => 'Neviens Autors'])
+            ->assertCreated()->assertJsonPath('exists_anywhere', false);
+    }
+
     public function test_duplicate_wish_is_rejected(): void
     {
         $user = User::factory()->create();

@@ -40,6 +40,22 @@
           <div v-else>
             <p class="swap-hint">{{ t('up.pickBook') }}</p>
             <div class="swap-book-list mb-3">
+              <!-- 0 = nezinu ko piedāvāt, lai īpašnieks izvēlas no manām grāmatām -->
+              <div
+                class="swap-book-option swap-let-choose"
+                :class="{ selected: selectedBookId === 0 }"
+                role="button"
+                tabindex="0"
+                @click="$emit('update:selectedBookId', 0)"
+                @keyup.enter="$emit('update:selectedBookId', 0)"
+                data-testid="swap-let-choose"
+              >
+                <div class="swap-book-info">
+                  <strong>🎲 {{ t('swap.letChoose').replace('{name}', ownerName) }}</strong>
+                  <span>{{ t('swap.letChooseHint') }}</span>
+                </div>
+                <span class="tag tag-green" v-if="selectedBookId === 0">✓ {{ t('up.selected') }}</span>
+              </div>
               <div
                 v-for="book in myBooks"
                 :key="book.id"
@@ -57,7 +73,7 @@
             <div v-if="error" class="alert alert-danger py-2 px-3 mb-3" role="alert">{{ error }}</div>
             <div class="d-flex justify-content-end gap-2">
               <button class="btn btn-outline-secondary" @click="$emit('close')">{{ t('up.cancel') }}</button>
-              <button class="btn btn-primary" :disabled="!selectedBookId || sending" @click="$emit('send')">
+              <button class="btn btn-primary" :disabled="selectedBookId === null || sending" @click="$emit('send')">
                 {{ sending ? t('up.sending') : t('up.sendRequest') }}
               </button>
             </div>
@@ -86,12 +102,20 @@ export default {
     sending: { type: Boolean, default: false },
     error: { type: String, default: '' },
     success: { type: Boolean, default: false },
+    ownerFallback: { type: String, default: '' },
   },
 
   emits: ['close', 'send', 'update:selectedBookId'],
 
   data() {
     return { authStore }
-  }
+  },
+
+  computed: {
+    // ja nezinām vārdu (piem. lietotāja profilā), raksta vienkārši "īpašnieks"
+    ownerName() {
+      return this.wantedBook?.user?.name || this.ownerFallback || this.t('swap.theOwner')
+    },
+  },
 }
 </script>

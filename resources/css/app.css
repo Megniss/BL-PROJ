@@ -933,6 +933,10 @@ body {
 }
 .swap-book-option:hover,
 .swap-book-option.selected { border-color: var(--green); background: var(--green-light); }
+/* "lai otrs izvēlas" - atšķiras no parastajām grāmatām */
+.swap-let-choose { border-style: dashed; }
+/* izejošais pieprasījums, kur man jāapstiprina */
+.swap-confirm-card { border-color: var(--green-border) !important; box-shadow: 0 0 0 3px rgba(58, 107, 62, .12); }
 .swap-book-info { display: flex; flex-direction: column; gap: 2px; }
 .swap-book-info strong { font-size: 14px; color: var(--ink); }
 .swap-book-info span { font-size: 12px; color: var(--muted); }
@@ -944,25 +948,18 @@ body {
 .dash-section-title { font-family: var(--font-display); font-size: 18px; font-weight: 700; color: var(--ink); }
 
 /* vēlmju saraksts */
-.wishlist-section { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--border); }
-.wishlist-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; max-width: 760px; }
-.wishlist-empty { color: var(--muted); font-size: 14px; margin: 16px 0 0; }
 .wishlist-list { list-style: none; padding: 0; margin: 16px 0 0; max-width: 760px; display: flex; flex-direction: column; gap: 8px; }
 .wishlist-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card-bg); }
 .wishlist-info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-.wishlist-avail { text-decoration: none; white-space: nowrap; }
-.wishlist-wait { white-space: nowrap; color: var(--muted); }
-.wishlist-item .btn-dismiss { padding: 4px 10px; }
 .wish-btn { margin-top: 10px; }
 /* "♥ 3 meklē" uz manām grāmatām */
-.wanted-badge { align-self: flex-start; border: 1px solid #f2c4cf; background: #fdf0f3; color: #b23a5a; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.wanted-badge { align-self: flex-start; text-decoration: none; border: 1px solid #f2c4cf; background: #fdf0f3; color: #b23a5a; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .wanted-badge:hover { background: #fbe1e8; }
 [data-theme="dark"] .wanted-badge { background: #3a1a24; border-color: #5a2a38; color: #f09ab0; }
 [data-theme="dark"] .wanted-badge:hover { background: #4a2030; }
 .wanted-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .wanted-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
 @media (max-width: 575.98px) {
-  .wishlist-form { grid-template-columns: 1fr; }
   .wishlist-item { flex-wrap: wrap; }
   .wishlist-info { flex-basis: 100%; white-space: normal; }
 }
