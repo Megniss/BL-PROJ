@@ -281,6 +281,7 @@ export const translations = {
     'notif.k.swap_declined': 'Your swap request was declined. "{book}" is available again.',
     'notif.k.swap_unavailable': 'A swap is no longer possible. "{book}" is available again.',
     'notif.k.swap_picked': '{name} chose "{book}" in exchange for "{wanted}". Confirm or decline.',
+    'notif.k.swap_picked_counter': '{name} asked for "{book}" instead of "{old}". Confirm or decline.',
     'notif.k.swap_choice_declined': '{name} declined your choice. "{book}" is available again.',
     'notif.k.swap_declined_open': 'Your swap request for "{book}" was declined.',
     'notif.k.book_review': 'Your book "{book}" was placed under review.',
@@ -462,6 +463,8 @@ export const translations = {
     'swap.pickNothing': '{name} has no available books right now. You can decline the request.',
     'swap.pickSend': 'Send choice',
     'swap.pickSent': 'Sent! Now they need to confirm.',
+    'swap.askOther': 'Ask for another',
+    'swap.counterDesc': 'Instead of',
 
     // Ziņojumi (tukšie stāvokļi)
     'messages.noConvos': 'No conversations yet.',
@@ -1145,6 +1148,7 @@ export const translations = {
     'notif.k.swap_declined': 'Tavs apmaiņas pieprasījums noraidīts. "{book}" atkal pieejama.',
     'notif.k.swap_unavailable': 'Apmaiņa vairs nav iespējama. "{book}" atkal pieejama.',
     'notif.k.swap_picked': '{name} izvēlējās "{book}" pretī par "{wanted}". Apstiprini vai noraidi.',
+    'notif.k.swap_picked_counter': '{name} palūdza "{book}" nevis "{old}". Apstiprini vai noraidi.',
     'notif.k.swap_choice_declined': '{name} noraidīja tavu izvēli. "{book}" atkal pieejama.',
     'notif.k.swap_declined_open': 'Tavs pieprasījums pēc "{book}" noraidīts.',
     'notif.k.book_review': 'Tava grāmata "{book}" nodota pārbaudei.',
@@ -1326,6 +1330,8 @@ export const translations = {
     'swap.pickNothing': '{name} šobrīd nav pieejamu grāmatu. Vari pieprasījumu noraidīt.',
     'swap.pickSend': 'Nosūtīt izvēli',
     'swap.pickSent': 'Nosūtīts! Tagad otram jāapstiprina.',
+    'swap.askOther': 'Palūgt citu',
+    'swap.counterDesc': 'Nevis',
 
     // Ziņojumi (tukšie stāvokļi)
     'messages.noConvos': 'Sarakstes vēl nav.',

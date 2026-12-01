@@ -156,3 +156,45 @@ test('nezinu ko piedāvāt - zane izvēlas, edgars apstiprina zvaniņā', async 
   await page.getByTestId('notif-bell').click()
   await expect(page.getByTestId('notif-item').first()).toContainText('You get "Fausts"')
 })
+
+// līga piedāvā harry potter pret mazo princi, anna palūdz citu (bille), līga noraida - grāmatas paliek kā bija
+// (dune un hobits citos testos jau ir apmaiņā)
+test('īpašnieks palūdz citu grāmatu, pieprasītājs atbild', async ({ page }) => {
+  await loginAndWait(page, 'liga@e2e.test')
+  await page.goto('/browse?search=MazaisPrincis')
+  await page.locator('.book-card:not(.skeleton-card)').first().click()
+  await page.locator('.copy-row', { hasText: 'Anna Ozola' }).locator('.btn-swap').click()
+  await page.locator('.swap-book-option', { hasText: 'HarryPotter' }).click()
+  await page.getByRole('button', { name: 'Send Request' }).click()
+  await expect(page.getByText('Request Sent!')).toBeVisible()
+
+  // anna zvaniņā spiež "palūgt citu"
+  await logout(page)
+  await loginAndWait(page, 'anna@e2e.test')
+  await page.getByTestId('notif-bell').click()
+  await page.locator('.notif-swap', { hasText: 'Līga Kalniņa' }).getByTestId('notif-ask-other').click()
+  const pick = page.getByTestId('pick-modal')
+  await expect(pick).toContainText('Instead of HarryPotter')
+  // harry potter jau aizņemts piedāvājumā, to izvēlē nerāda
+  await expect(pick.locator('.swap-book-option', { hasText: 'HarryPotter' })).toHaveCount(0)
+  await pick.locator('.swap-book-option', { hasText: 'Bille' }).click()
+  await pick.getByTestId('pick-send').click()
+  await expect(pick).toHaveCount(0)
+  await expect(page.getByTestId('incoming-swap').filter({ hasText: 'MazaisPrincis' })).toContainText('Waiting for Līga Kalniņa to confirm')
+
+  // līga redz pretpiedāvājumu un noraida
+  await logout(page)
+  await loginAndWait(page, 'liga@e2e.test')
+  await page.getByTestId('notif-bell').click()
+  await expect(page.getByTestId('notif-item').first()).toContainText('Anna Ozola asked for "Bille" instead of "HarryPotter"')
+  const req = page.locator('.notif-swap', { hasText: 'chose your' })
+  await expect(req).toContainText('Anna Ozola chose your Bille for MazaisPrincis')
+  await req.getByRole('button', { name: 'Decline' }).click()
+  await expect(req).toHaveCount(0)
+
+  // visas grāmatas atkal pieejamas
+  await page.keyboard.press('Escape')
+  await page.goto('/dashboard')
+  await expect(page.locator('.book-card', { hasText: 'Bille' })).toContainText('Available')
+  await expect(page.locator('.book-card', { hasText: 'HarryPotter' })).toContainText('Available')
+})

@@ -48,6 +48,7 @@
                 <button v-else class="btn btn-primary btn-sm" :disabled="busy" @click.stop="answerSwap(req, 'accept')">
                   {{ req.stage === 'confirm' ? '✓ ' + t('swap.confirm') : t('notif.accept') }}
                 </button>
+                <button v-if="req.stage === 'answer'" class="btn btn-outline-primary btn-sm" @click.stop="goPick(req)" data-testid="notif-ask-other">⇄ {{ t('swap.askOther') }}</button>
                 <button class="btn btn-outline-secondary btn-sm" :disabled="busy" @click.stop="answerSwap(req, 'decline')">{{ t('notif.decline') }}</button>
               </div>
             </div>
@@ -262,7 +263,9 @@ export default {
     text(n) {
       const d = n.data || {}
       // noraidīja pirms īpašnieks izvēlējās grāmatu - piedāvātās nav
-      const kind = n.kind === 'swap_declined' && !d.offered_book && d.wanted_book ? 'swap_declined_open' : n.kind
+      // pretpiedāvājums - īpašnieks palūdza citu grāmatu
+      let kind = n.kind === 'swap_declined' && !d.offered_book && d.wanted_book ? 'swap_declined_open' : n.kind
+      if (kind === 'swap_picked' && d.instead_of) kind = 'swap_picked_counter'
       const params = {
         message: { name: d.sender_name },
         swap_accepted: { book: d.wanted_book },
@@ -270,6 +273,7 @@ export default {
         swap_declined_open: { book: d.wanted_book },
         swap_unavailable: { book: d.book },
         swap_picked: { name: d.owner_name, book: d.offered_book, wanted: d.wanted_book },
+        swap_picked_counter: { name: d.owner_name, book: d.offered_book, old: d.instead_of },
         swap_choice_declined: { name: d.requester_name, book: d.wanted_book },
         book_review: { book: d.book },
         book_deleted: { book: d.book },

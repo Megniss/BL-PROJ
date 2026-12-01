@@ -102,6 +102,11 @@ Laravel apstrādā REST API loģiku, Vue veido lietotāja saskarni un komunicē 
 3. Īpašnieks zvaniņā vai My Library spiež **"Izvēlēties grāmatu"** un izvēlas vienu no pieprasītāja pieejamajām grāmatām (vai noraida). Pieņemt bez izvēles nevar
 4. Pieprasītājs saņem paziņojumu (`SwapPicked`) un **apstiprina** (grāmatas samainās) vai **noraida** (abas grāmatas atkal brīvas, īpašnieks saņem `SwapChoiceDeclined`)
 
+**Pretpiedāvājums ("Palūgt citu"):**
+- Ja pieprasītājs piedāvāja konkrētu grāmatu, īpašnieks var to nepieņemt uzreiz, bet spiest **"⇄ Palūgt citu"** (zvaniņā vai My Library) un izvēlēties citu pieprasītāja pieejamo grāmatu
+- Sākotnēji piedāvātā grāmata atkal kļūst pieejama, jaunā - aizturēta
+- Pieprasītājs saņem paziņojumu "Anna palūdza Bille nevis HarryPotter" un apstiprina vai noraida, tāpat kā iepriekš
+
 Pieprasījuma solis ir laukā `stage`: `answer` (īpašnieks pieņem/noraida), `pick` (īpašnieks izvēlas), `confirm` (pieprasītājs apstiprina). Grāmatu samainīšana ir vienā vietā (`SwapRequest::complete()`), to lieto gan lietotājs, gan admins.
 
 ### 6a. Vēlmju saraksts

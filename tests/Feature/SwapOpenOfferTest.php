@@ -178,6 +178,69 @@ class SwapOpenOfferTest extends TestCase
         $this->actingAs($this->owner)->getJson('/api/notifications')->assertJsonCount(0, 'pending_swaps');
     }
 
+    // pretpiedāvājums: pieprasītājs piedāvā konkrētu grāmatu, īpašnieks palūdz citu
+    private function normalRequest(): SwapRequest
+    {
+        $id = $this->actingAs($this->requester)->postJson('/api/swap-requests', [
+            'offered_book_id' => $this->mine->id,
+            'wanted_book_id' => $this->wanted->id,
+        ])->assertCreated()->assertJsonPath('stage', 'answer')->json('id');
+
+        return SwapRequest::find($id);
+    }
+
+    public function test_owner_can_ask_for_another_book(): void
+    {
+        $other = Book::factory()->create(['user_id' => $this->requester->id, 'status' => 'Available']);
+        $swap = $this->normalRequest();
+
+        // piedāvātā grāmata aizņemta, tāpēc izvēlē tikai otra
+        $this->actingAs($this->owner)->getJson("/api/swap-requests/{$swap->id}/choices")
+            ->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $other->id);
+
+        $this->actingAs($this->owner)->patchJson("/api/swap-requests/{$swap->id}/pick", ['book_id' => $other->id])
+            ->assertOk()->assertJsonPath('stage', 'confirm');
+
+        // sākotnējā grāmata atkal brīva, jaunā aizturēta
+        $this->assertSame('Available', $this->mine->fresh()->status);
+        $this->assertSame('Pending', $other->fresh()->status);
+        Notification::assertSentTo($this->requester, SwapPicked::class, function ($n) {
+            return $n->toDatabase($this->requester)['instead_of'] === $this->mine->title;
+        });
+
+        // īpašnieks vairs pats pieņemt nevar, apstiprina pieprasītājs
+        $this->actingAs($this->owner)->patchJson("/api/swap-requests/{$swap->id}/accept")->assertForbidden();
+        $this->actingAs($this->requester)->patchJson("/api/swap-requests/{$swap->id}/accept")->assertOk();
+
+        $this->assertSame($this->owner->id, $other->fresh()->user_id);
+        $this->assertSame($this->requester->id, $this->mine->fresh()->user_id);
+        $this->assertSame($this->requester->id, $this->wanted->fresh()->user_id);
+    }
+
+    public function test_requester_declines_counter_offer(): void
+    {
+        $other = Book::factory()->create(['user_id' => $this->requester->id, 'status' => 'Available']);
+        $swap = $this->normalRequest();
+        $this->actingAs($this->owner)->patchJson("/api/swap-requests/{$swap->id}/pick", ['book_id' => $other->id]);
+
+        $this->actingAs($this->requester)->patchJson("/api/swap-requests/{$swap->id}/decline")->assertOk();
+
+        foreach ([$this->mine, $other, $this->wanted] as $book) {
+            $this->assertSame('Available', $book->fresh()->status);
+        }
+        Notification::assertSentTo($this->owner, SwapChoiceDeclined::class);
+    }
+
+    public function test_requester_cannot_decline_own_normal_request(): void
+    {
+        $swap = $this->normalRequest();
+
+        // parastu pieprasījumu pieprasītājs var tikai atcelt
+        $this->actingAs($this->requester)->patchJson("/api/swap-requests/{$swap->id}/decline")->assertForbidden();
+        $this->actingAs($this->requester)->patchJson("/api/swap-requests/{$swap->id}/pick", ['book_id' => $this->mine->id])
+            ->assertForbidden();
+    }
+
     public function test_admin_cannot_accept_before_pick(): void
     {
         $swap = $this->openRequest();

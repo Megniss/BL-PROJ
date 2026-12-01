@@ -96,13 +96,14 @@ class SwapRequestController extends Controller
     }
 
     // pieprasītāja brīvās grāmatas, no kurām īpašnieks var izvēlēties
+    // arī parastam pieprasījumam - īpašnieks var palūgt citu grāmatu (pretpiedāvājums)
     public function choices(Request $request, SwapRequest $swap)
     {
         if ($swap->owner_id !== $request->user()->id) {
             return response()->json(['message' => 'Unauthorized.'], 403);
         }
 
-        if ($swap->stage !== 'pick') {
+        if (!in_array($swap->stage, ['pick', 'answer'])) {
             return response()->json(['message' => 'A book has already been chosen for this request.'], 422);
         }
 
@@ -115,13 +116,14 @@ class SwapRequestController extends Controller
     }
 
     // īpašnieks izvēlas grāmatu, tad pieprasītājam jāapstiprina
+    // ja pieprasītājs jau piedāvāja grāmatu (answer), tā ir pretpiedāvājuma - vecā grāmata atkal brīva
     public function pick(Request $request, SwapRequest $swap)
     {
         if ($swap->owner_id !== $request->user()->id) {
             return response()->json(['message' => 'Unauthorized.'], 403);
         }
 
-        if ($swap->stage !== 'pick') {
+        if (!in_array($swap->stage, ['pick', 'answer'])) {
             return response()->json(['message' => 'A book has already been chosen for this request.'], 422);
         }
 
@@ -136,13 +138,18 @@ class SwapRequestController extends Controller
             return response()->json(['message' => 'This book is no longer available.'], 422);
         }
 
-        DB::transaction(function () use ($swap, $book) {
+        // pretpiedāvājumā - ko pieprasītājs sākumā piedāvāja
+        $oldBook = $swap->stage === 'answer' ? $swap->offeredBook : null;
+
+        DB::transaction(function () use ($swap, $book, $oldBook) {
+            $oldBook?->update(['status' => 'Available']);
             $book->update(['status' => 'Pending']);
-            $swap->update(['offered_book_id' => $book->id]);
+            // open_offer = true, tagad pieprasītājam jāapstiprina (stage confirm)
+            $swap->update(['offered_book_id' => $book->id, 'open_offer' => true]);
         });
 
         try {
-            $swap->requester->notify(new SwapPicked($swap->fresh(['owner', 'offeredBook', 'wantedBook'])));
+            $swap->requester->notify(new SwapPicked($swap->fresh(['owner', 'offeredBook', 'wantedBook']), $oldBook?->title));
         } catch (\Exception $e) {}
 
         return response()->json($swap->fresh(['offeredBook', 'wantedBook', 'requester:id,name']));

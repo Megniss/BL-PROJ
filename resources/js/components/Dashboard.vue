@@ -70,6 +70,8 @@
 
               <div class="d-flex gap-2">
                 <button v-if="req.stage === 'answer'" class="btn btn-primary btn-sm" @click="acceptSwap(req)">{{ t('notif.accept') }}</button>
+                <!-- pretpiedāvājums: gribu citu viņa grāmatu -->
+                <button v-if="req.stage === 'answer'" class="btn btn-outline-primary btn-sm" @click="openPick(req)" data-testid="ask-other">⇄ {{ t('swap.askOther') }}</button>
                 <button v-if="req.stage === 'pick'" class="btn btn-primary btn-sm" @click="openPick(req)" data-testid="pick-open">🎲 {{ t('swap.chooseBook') }}</button>
                 <button class="btn btn-outline-secondary btn-sm" @click="declineSwap(req)">{{ req.stage === 'confirm' ? t('dash.cancel') : t('notif.decline') }}</button>
               </div>
@@ -266,6 +268,9 @@
           <h2 class="modal-title mb-2" id="pick-title">🎲 {{ t('swap.pickTitle').replace('{name}', pick.req.requester.name) }}</h2>
           <p class="modal-desc mb-3">
             {{ t('swap.pickDesc').replace('{name}', pick.req.requester.name) }} <strong>{{ pick.req.wanted_book.title }}</strong>.
+            <template v-if="pick.req.stage === 'answer'">
+              <br>{{ t('swap.counterDesc') }} <strong>{{ pick.req.offered_book.title }}</strong>.
+            </template>
           </p>
 
           <p v-if="pick.loading" class="text-muted small">{{ t('dash.loading') }}</p>
@@ -463,7 +468,7 @@ export default {
     openPickFromQuery() {
       const id = Number(this.$route.query.pick)
       if (!id) return
-      const req = this.pendingIncoming.find(r => r.id === id && r.stage === 'pick')
+      const req = this.pendingIncoming.find(r => r.id === id && ['pick', 'answer'].includes(r.stage))
       if (req) this.openPick(req)
       this.$router.replace({ query: {} })
     },
