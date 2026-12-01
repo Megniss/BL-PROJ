@@ -8,7 +8,7 @@
 
 **BookLoop** ir grāmatu apmaiņas tīmekļa lietotne. Ideja vienkārša - mājās guļ izlasītas grāmatas, kuras kādam citam varētu noderēt. BookLoop ļauj lietotājiem piedāvāt savas grāmatas un apmainīt tās pret citu grāmatām bez maksas.
 
-Rezultātā sanāca pilnvērtīga platforma ar lietotāju kontiem, grāmatu katalogu, apmaiņas sistēmu, iekšējo čatu, vērtēšanas sistēmu, karti, divpakāpju pieteikšanos, administrācijas paneli un e-pasta paziņojumiem.
+Rezultātā sanāca pilnvērtīga platforma ar lietotāju kontiem, grāmatu katalogu, apmaiņas sistēmu, vēlmju sarakstu, iekšējo čatu, vērtēšanas sistēmu, karti, divpakāpju pieteikšanos, administrācijas paneli ar statistiku un e-pasta paziņojumiem.
 
 ---
 
@@ -36,10 +36,13 @@ Laravel apstrādā REST API loģiku, Vue veido lietotāja saskarni un komunicē 
 
 ### 1. Lietotāju sistēma
 - Reģistrācija, pieteikšanās, atteikšanās
-- Paroles atjaunošana: ievadot e-pastu, atjaunošanas saite tiek parādīta uzreiz uz ekrāna (e-pasts netiek sūtīts)
+- Paroles atjaunošana: atjaunošanas saite tiek nosūtīta uz e-pastu. Atbilde vienmēr ir vienāda, lai nevar uzzināt, vai e-pasts ir reģistrēts. Jaunā parole izlogo visas ierīces
 - Profila rediģēšana (vārds, e-pasts, parole)
+- **E-pasta maiņa ar apstiprinājumu:** uz jauno adresi aiziet saite (`ConfirmNewEmail`), līdz apstiprināšanai paliek vecais e-pasts (`users.pending_email`). Pēc maiņas vecā e-pasta paroles atjaunošanas saite vairs neder
 - Apmaiņu vēsture profilā (ar iespēju novērtēt saņemto grāmatu)
 - **Stipras paroles:** vismaz 8 simboli, lielie un mazie burti, cipars un simbols
+- **Paroles pārbaude ielogotam lietotājam** (profils, 2FA izslēgšana, konta dzēšana, `App\Support\PasswordCheck`): pēc 5 kļūdām 15 min vairs nevar mēģināt. Limits ir uz lietotāju un kopīgs visām vietām, lai ar nozagtu tokenu nevar minēt paroli
+- **Sesija:** login glabājas `sessionStorage`, jaunā cilne to saņem no jau atvērtās (BroadcastChannel). Aizverot visus logus, lietotājs tiek izlogots. Restartējot serveri (`App\Support\ServerBoot`), visi tokeni tiek dzēsti un visi izlogoti
 - **Konta dzēšana:** jāievada parole, lietotājs tiek anonimizēts ("Deleted user"), viņa grāmatas paslēptas, gaidošās apmaiņas noraidītas un otrs lietotājs saņem paziņojumu. Apmaiņu vēsture un vērtējumi paliek. Vienīgais admins kontu dzēst nevar, adminam jānorāda iemesls
 
 ### 2. Divpakāpju pieteikšanās (2FA)
@@ -50,7 +53,8 @@ Laravel apstrādā REST API loģiku, Vue veido lietotāja saskarni un komunicē 
 - Izslēgšanai jāievada parole
 
 ### 3. Grāmatu bibliotēka
-- Pievienot, rediģēt, dzēst grāmatas (grāmatu, kas ir gaidošā apmaiņā, dzēst nevar)
+- Pievienot, rediģēt, dzēst grāmatas. Grāmatu, kas ir gaidošā apmaiņā, dzēst nevar. Grāmatu, kas ir apmaiņā vai admina pārbaudē, arī rediģēt nevar (lai nevar nomainīt nosaukumu pēc tam, kad otrs to jau pieprasīja)
+- Pie grāmatas redzams **"♥ N cilvēki to meklē"**, ja tā ir kāda vēlmju sarakstā (sk. 6a)
 - Vāka attēla augšupielāde (vai automātisks krāsu gradients). Bilde pārlūkā tiek samazināta un pārveidota par JPEG, tāpēc pazūd arī GPS dati
 - Ieteikumi rakstot - piedāvā jau esošos nosaukumus un autorus, grāmatu, kas pašam jau ir, izvēlēties nevar
 - 15 žanri, 3 valodas (latviešu, angļu, krievu), 4 fiziskā stāvokļa līmeņi
@@ -92,6 +96,24 @@ Laravel apstrādā REST API loģiku, Vue veido lietotāja saskarni un komunicē 
 5. Ja viena apmaiņa apstiprināta, pārējie gaidošie pieprasījumi uz tām pašām grāmatām automātiski noraidās un citas iesaistītās grāmatas atkal kļūst pieejamas
 6. Pieprasītājs var savu pieprasījumu atcelt
 
+**"Nezinu ko piedāvāt - lai īpašnieks izvēlas":**
+1. Pieprasot apmaiņu, var izvēlēties 🎲 opciju, ka īpašnieks pats izvēlēsies grāmatu no pieprasītāja bibliotēkas (`swap_requests.open_offer`, `offered_book_id` paliek tukšs). Vajag vismaz vienu pieejamu grāmatu
+2. Aizturēta kļūst tikai pieprasītā grāmata, pieprasītāja grāmatas paliek brīvas
+3. Īpašnieks zvaniņā vai My Library spiež **"Izvēlēties grāmatu"** un izvēlas vienu no pieprasītāja pieejamajām grāmatām (vai noraida). Pieņemt bez izvēles nevar
+4. Pieprasītājs saņem paziņojumu (`SwapPicked`) un **apstiprina** (grāmatas samainās) vai **noraida** (abas grāmatas atkal brīvas, īpašnieks saņem `SwapChoiceDeclined`)
+
+Pieprasījuma solis ir laukā `stage`: `answer` (īpašnieks pieņem/noraida), `pick` (īpašnieks izvēlas), `confirm` (pieprasītājs apstiprina). Grāmatu samainīšana ir vienā vietā (`SwapRequest::complete()`), to lieto gan lietotājs, gan admins.
+
+### 6a. Vēlmju saraksts
+- Atsevišķa lapa `/wishlist` (izvēlnē "Wishlist") ar divām cilnēm:
+  - **Ko es meklēju** - pievieno nosaukumu + autoru (ar ieteikumiem), filtri "Visas / Pieejamas / Gaida", pie katras redzams, cik eksemplāru šobrīd var pieprasīt, un poga "Skatīt"
+  - **Ko citi meklē no manis** - manas grāmatas, kuras ir kāda vēlmju sarakstā, ar meklētāju vārdiem un pogu "⇄ Piedāvāt"
+- Pievienot var arī grāmatas logā pārlūkošanā (♡ / ♥ poga)
+- Ja grāmatas vēl nav nevienam, parādās logs, ka tā pievienota sarakstam un paziņos, kad kāds to pievienos
+- Kad kāds pievieno grāmatu no saraksta, meklētājs saņem paziņojumu `WishlistMatch` (e-pasts ne biežāk kā reizi 24 h par vienu grāmatu, bez bloķētajiem lietotājiem)
+- Ja grāmata nonāk pie paša (pievieno vai dabū apmaiņā), tā pati pazūd no saraksta. Savu grāmatu pievienot nevar, maksimums 50 grāmatas
+- Vēlmju saraksts redzams arī **publiskajā profilā**. Ja skatītājam tāda grāmata ir, ir poga "⇄ Piedāvāt manu", kas atver apmaiņas logu. To var izslēgt iestatījumos (privātums), tad citi redz tikai skaitu "+ N ar privātu sarakstu"
+
 ### 7. Vērtēšanas sistēma
 - 1-5 zvaigžņu vērtējums + neobligāta atsauksme par saņemto grāmatu pēc apmaiņas
 - Vidējais vērtējums redzams grāmatu kartītēs (visu eksemplāru vērtējumi kopā)
@@ -105,14 +127,14 @@ Laravel apstrādā REST API loģiku, Vue veido lietotāja saskarni un komunicē 
 - Atbalsta saruna vienmēr redzama sarakstā pirmā
 
 ### 9. Paziņojumu sistēma
-- Paziņojumi par apmaiņas lēmumiem, jauniem ziņojumiem, admina darbībām ar grāmatām un **admina atbildēm atbalsta čatā**
+- Paziņojumi par apmaiņas lēmumiem, jauniem ziņojumiem, admina darbībām ar grāmatām, **admina atbildēm atbalsta čatā**, vēlmju saraksta grāmatām un īpašnieka izvēlēto grāmatu apmaiņā
 - Zvaniņš ir navigācijas joslā **visās lapās** (`NotificationBell.vue`), nevis tikai My Library
 - Sarkanais skaitlis = īstais nelasīto skaits (serveris skaita visus, ne tikai pirmos 15) + gaidošie apmaiņas pieprasījumi
 - Jaunus paziņojumus pārbauda ik 30 s, atverot cilni un pārejot uz citu lapu (fona cilnē nepārbauda)
 - Teksti LV/EN pēc izvēlētās valodas, ar ikonu, laiku ("pirms 5 min") un otru rindu (ziņas sākums vai admina iemesls)
-- Uzspiežot - paziņojums izlasīts un aizved uz vietu: ziņa -> konkrētā saruna, atbalsts -> konkrētais pieteikums (`/support?ticket=ID`), apmaiņa/grāmata -> My Library
+- Uzspiežot - paziņojums izlasīts un aizved uz vietu: ziņa -> konkrētā saruna, atbalsts -> konkrētais pieteikums (`/support?ticket=ID`), vēlmju saraksts -> grāmatas logs pārlūkošanā, apmaiņa/grāmata -> My Library
 - Atverot sarunu vai atbalsta pieteikumu, attiecīgais paziņojums pats kļūst izlasīts
-- Apmaiņas pieprasījumu var pieņemt/noraidīt tieši zvaniņā
+- Apmaiņas pieprasījumu var pieņemt/noraidīt tieši zvaniņā. Ja jāizvēlas grāmata, poga "Izvēlēties grāmatu" atver izvēles logu My Library lapā (`/dashboard?pick=ID`). Pieprasītājs īpašnieka izvēli var apstiprināt/noraidīt arī zvaniņā
 - Pogas zvaniņa galvenē: **"✓ Mark all as read"** (vienmēr redzama, pelēka ja nav ko atzīmēt) un **"Clear"** (izdzēš jau izlasītos, nelasītie paliek)
 - Par vienu pieteikumu/sarunu ir tikai viens nelasīts paziņojums, lai nekrājas
 - **E-pasta paziņojumi:** lielākā daļa paziņojumu tiek nosūtīti arī uz e-pastu (sk. sadaļu 15)
@@ -124,8 +146,8 @@ Laravel apstrādā REST API loģiku, Vue veido lietotāja saskarni un komunicē 
 - Bloķēto saraksts redzams iestatījumu lapā, var atbloķēt jebkurā brīdī
 
 ### 11. Iestatījumu lapa
-- Vārda, e-pasta un paroles maiņa (e-pastu un paroli var mainīt tikai ar pašreizējo paroli, pēc tam citas ierīces tiek izlogotas)
-- Privātuma iestatījumi: vai rādīt pievienošanās datumu, apmaiņu skaitu, apmaiņu vēsturi un grāmatas kartē
+- Vārda, e-pasta un paroles maiņa (e-pastu un paroli var mainīt tikai ar pašreizējo paroli, pēc tam citas ierīces tiek izlogotas, jauno e-pastu jāapstiprina)
+- Privātuma iestatījumi: vai rādīt pievienošanās datumu, apmaiņu skaitu, apmaiņu vēsturi, vēlmju sarakstu un grāmatas kartē
 - **E-pasti:** 4 atsevišķi slēdži - jaunas grāmatas tuvumā, visvairāk samainītās, populārākie autori, labāk novērtētās (pēc noklusējuma viss izslēgts, sk. sadaļu 15)
 - **Aicinājums ieslēgt e-pastus:** pēc ielogošanās apakšā parādās logs (`EmailPrompt.vue`) ar pogām "Izvēlēties iestatījumos" (aizved uz `/settings#emails` un izceļ sadaļu) un "Ne tagad". Rāda vienreiz - kamēr nav ieslēgts neviens e-pasts un logs nav aizvērts (`users.email_prompted`, glabājas serverī, tāpēc citā ierīcē neatkārtojas). Nerāda kopā ar cookie paziņojumu un 2FA ieteikumu
 - Divpakāpju pieteikšanās ieslēgšana/izslēgšana
@@ -150,8 +172,16 @@ Laravel apstrādā REST API loģiku, Vue veido lietotāja saskarni un komunicē 
 - Atzīmēt grāmatu pārskatīšanai (ar iemeslu) un noņemt atzīmi
 - Dzēst jebkuru grāmatu (ar iemeslu, īpašnieks saņem paziņojumu)
 
+**Statistika:**
+- Kopsummas: lietotāji (+ jaunie šonedēļ), grāmatas, pabeigtās un gaidošās apmaiņas, vidējais vērtējums
+- Pēdējās 12 nedēļas: jaunie lietotāji un apmaiņas (pieprasījumi / pieņemtās) pa nedēļām
+- Populārākie žanri un lietotāji pa pilsētām (tuvākā pilsēta pēc koordinātēm, `App\Support\LatvianCities`), top 8 + "citi"
+- Katru grafiku var parādīt arī kā tabulu
+
 **Apmaiņu pieprasījumi:**
-- Redzami visi pieprasījumi ar statusu
+- Katra apmaiņa kā kartīte: pa kreisi pieprasītājs un ko viņš atdod, pa labi īpašnieks un ko viņš atdod
+- Redzams statuss, cik dienas gaida, kurš un kad pieņēma/noraidīja (`closed_by`: īpašnieks, pieprasītājs, admins, sistēma, dzēsts konts)
+- Ja īpašnieks vēl izvēlas grāmatu, tas ir redzams, un pieņemt tad nevar
 - Apstiprināt, noraidīt vai dzēst jebkuru pieprasījumu
 
 **Vērtējumi:**
@@ -174,7 +204,8 @@ Laravel apstrādā REST API loģiku, Vue veido lietotāja saskarni un komunicē 
 Pilns LV/EN tulkojums, tumšā režīma atbalsts.
 
 ### 13. Atbalsta biļešu sistēma
-- Lietotāji var iesniegt atbalsta biļetes ar tēmu un aprakstu
+- Lietotāji var iesniegt atbalsta biļetes. Iemeslu izvēlas no saraksta ar meklēšanu (konts, grāmata, apmaiņa, grāmata nepienāca, lietotājs, saturs, kļūda, ieteikums, cits), pašam jāraksta tēma tikai pie "Cits"
+- Adminam biļetes var filtrēt pēc iemesla, katram iemeslam ir sava ikona
 - Sarunu veidols - lietotājs un admins var atbildēt uz biļeti, jaunas ziņas pārbauda ik 4 sekundes
 - Admins var slēgt biļetes, lietotājs slēgtai biļetei atbildēt nevar
 - Admina atbilde slēgtu biļeti atver atpakaļ
@@ -186,10 +217,14 @@ Pilns LV/EN tulkojums, tumšā režīma atbalsts.
 
 ### 15. E-pasta paziņojumi
 - **Mailtrap sandbox** - e-pasti tiek pārtverti testēšanas vidē, nevis sūtīti īstiem adresātiem
-- **Laravel Queue** - `NewMessage`, `SwapAccepted` un `SwapDeclined` ir rindā liekami. Pašlaik `.env` ir `QUEUE_CONNECTION=sync`, tāpēc tie tiek nosūtīti uzreiz
+- **Laravel Queue** - `NewMessage`, `SwapAccepted`, `SwapDeclined`, `SwapPicked` un `WishlistMatch` ir rindā liekami. Pašlaik `.env` ir `QUEUE_CONNECTION=sync`, tāpēc tie tiek nosūtīti uzreiz
 - Paziņojumu veidi:
-  - `SwapAccepted` - apmaiņa apstiprināta (paziņojums + e-pasts)
+  - `SwapAccepted` - apmaiņa apstiprināta, raksta ko katra puse saņēma (paziņojums + e-pasts)
   - `SwapDeclined` - apmaiņa noraidīta (paziņojums + e-pasts)
+  - `SwapPicked` - īpašnieks izvēlējās grāmatu, jāapstiprina (paziņojums + e-pasts)
+  - `SwapChoiceDeclined` - pieprasītājs noraidīja īpašnieka izvēli (tikai paziņojums)
+  - `WishlistMatch` - grāmata no vēlmju saraksta kļuva pieejama (paziņojums + e-pasts ne biežāk kā reizi 24 h)
+  - `ConfirmNewEmail` - saite jaunā e-pasta apstiprināšanai (tikai e-pasts)
   - `NewMessage` - jauns ziņojums čatā, sūta tikai vienreiz, kamēr iepriekšējā ziņa nav izlasīta (paziņojums + e-pasts)
   - `BookUnderReview` - admins atzīmēja grāmatu pārskatīšanai (paziņojums + e-pasts)
   - `BookDeletedByAdmin` - admins dzēsa grāmatu, ar iemeslu (paziņojums + e-pasts)
@@ -283,15 +318,16 @@ php artisan schedule:work                                # palaiž scheduler lok
 ## Datubāzes struktūra
 
 ```
-users                   - lietotāju konti (is_admin, is_blocked, admin_password, atrašanās vieta, 2FA, email_prompted)
+users                   - lietotāju konti (is_admin, is_blocked, admin_password, atrašanās vieta, 2FA, email_prompted, pending_email, show_wishlist)
 email_subscriptions     - kurus e-pastus lietotājs ieslēdzis (type: nearby/popular/authors/rated, sent_at)
 books                   - grāmatu katalogs
-swap_requests           - apmaiņas pieprasījumi
+swap_requests           - apmaiņas pieprasījumi (open_offer, closed_by, closed_at)
+wishlists               - vēlmju saraksts (title, author, notified_at)
 messages                - ziņojumi starp lietotājiem (arī bildes)
 notifications           - sistēmas paziņojumi
 ratings                 - grāmatu vērtējumi pēc apmaiņas
 blocks                  - bloķēto lietotāju saraksts
-complaints              - atbalsta biļetes
+complaints              - atbalsta biļetes (category)
 complaint_messages      - ziņas biļešu iekšienē
 admin_logs              - admina darbību audita pieraksts
 languages               - valodu reģistrs (sākumā en, lv)
@@ -344,7 +380,9 @@ Lietotne ir instalējama kā progresīvā tīmekļa lietotne (PWA):
 - Bloķēti lietotāji nevar pieteikties sistēmā
 - Atrašanās vieta noapaļota, čata bildes privātas
 - Login tokeni der 30 dienas (`SANCTUM_EXPIRATION` minūtēs), paroles maiņa vai atjaunošana izlogo citas ierīces
-- E-pasta maiņai vajag pašreizējo paroli
+- E-pasta maiņai vajag pašreizējo paroli, jaunā adrese jāapstiprina ar parakstītu saiti
+- Paroles minēšana ielogotā kontā ierobežota (5 kļūdas = 15 min), apmaiņā esošas grāmatas nevar rediģēt
+- Login glabājas tikai līdz logu aizvēršanai, servera restarts izlogo visus
 - Atrakstīšanās saites e-pastos ir parakstītas (nevar atrakstīt citu lietotāju), lietotāja teksts e-pastos escapots
 - **HTTP drošības galvenes** - `SecurityHeaders` middleware visās atbildēs: `X-Frame-Options`, `X-Content-Type-Options`, `X-XSS-Protection`, `Referrer-Policy`, `Permissions-Policy`
 
@@ -353,21 +391,22 @@ Lietotne ir instalējama kā progresīvā tīmekļa lietotne (PWA):
 ## Projekta struktūra
 
 ```
-app/Http/Controllers/   ← 14 API kontrolieri (ieskaitot AdminController, AdminAuthController, TwoFactorController)
+app/Http/Controllers/   ← 18 API kontrolieri (ieskaitot AdminController, WishlistController, EmailChangeController, TwoFactorController)
 app/Http/Middleware/    ← AdminMiddleware, SecurityHeaders
-app/Models/             ← 12 modeļi (User, Book, SwapRequest, Message, Rating, Block, Complaint, ComplaintMessage, AdminLog, Language, TranslationOverride, EmailSubscription)
-app/Notifications/      ← 9 paziņojumi (sk. sadaļu 15)
+app/Models/             ← 13 modeļi (User, Book, SwapRequest, Wishlist, Message, Rating, Block, Complaint, ComplaintMessage, AdminLog, Language, TranslationOverride, EmailSubscription)
+app/Notifications/      ← 13 paziņojumi (sk. sadaļu 15)
 app/Mail/               ← DigestEmail (grāmatu e-pasti, viens veids = viens e-pasts)
-app/Console/Commands/   ← bookloop:emails, bookloop:load-test
-app/Support/            ← TwoFactor (2FA), Distance (attālums), Chat (čats), Digest (e-pastu dati), Md (markdown escape)
+app/Console/Commands/   ← bookloop:emails, bookloop:load-test, db:seed-export
+app/Support/            ← TwoFactor (2FA), Distance (attālums), Chat (čats), Digest (e-pastu dati), Md (markdown escape),
+                          PasswordCheck, ServerBoot, WishlistMatcher, LatvianCities
 resources/views/vendor/mail/ ← e-pastu veidnes un tēma (BookLoop stils)
 resources/views/mail/   ← grāmatu e-pastu saturs (digest.blade.php, kopīgs visiem veidiem)
 resources/js/
-  components/           ← 31 Vue komponente (ieskaitot Admin.vue, BooksMap.vue, Messages.vue)
+  components/           ← 36 Vue komponentes (ieskaitot Admin.vue, AdminStats.vue, Wishlist.vue, BooksMap.vue, Messages.vue)
   router/router.js      ← Vue Router (ar admin maršrutu un sardzi)
-  translations.js       ← visi UI teksti LV/EN (~590 atslēgas katrai valodai)
+  translations.js       ← visi UI teksti LV/EN (~800 atslēgas katrai valodai)
   authStore.js / langStore.js / themeStore.js
-routes/api.php          ← ~90 REST API galapunkti
+routes/api.php          ← ~100 REST API galapunkti
 tests/Feature/          ← PHPUnit testi
 tests/e2e/              ← Playwright testi
 ```
