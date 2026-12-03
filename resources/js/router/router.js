@@ -95,6 +95,10 @@ router.beforeEach((to) => {
   if (to.name === 'support' && authStore.user?.is_admin) {
     return { name: 'admin', params: { tab: 'support' } }
   }
+  // savu profilu rāda /profile, nevis publiskajā skatā kā svešam
+  if (to.name === 'userProfile' && authStore.user && String(to.params.id) === String(authStore.user.id)) {
+    return { name: 'profile' }
+  }
 })
 
 export default router
