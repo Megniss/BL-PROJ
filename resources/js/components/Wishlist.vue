@@ -51,11 +51,13 @@
               :placeholder="t('modal.fieldTitle')"
               :aria-label="t('modal.fieldTitle')"
               :disabled-when="item => item.mine"
-              @select="b => { form.title = b.title; form.author = b.author }"
+              @select="b => { form.title = b.title; form.author = b.author; form.work_key = b.work_key; form.link = { title: b.title, author: b.author } }"
             >
               <template #default="{ item }">
                 <span class="fw-semibold">{{ item.title }}</span>
                 <span class="text-muted"> - {{ item.author }}</span>
+                <span v-if="item.year" class="text-muted"> ({{ item.year }})</span>
+                <span v-if="item.source === 'catalog'" class="autocomplete-badge">{{ t('link.catalog') }}</span>
                 <span v-if="item.mine" class="autocomplete-note">{{ t('copies.iHaveShort') }}</span>
               </template>
             </AutocompleteInput>
@@ -71,6 +73,10 @@
               + {{ t('wish.add') }}
             </button>
           </div>
+          <span v-if="form.link" class="link-chip mt-2">
+            🔗 {{ t('link.linked') }}: {{ form.link.title }} - {{ form.link.author }}
+            <button type="button" class="link-chip-x" :aria-label="t('link.remove')" :title="t('link.remove')" @click="form.work_key = null; form.link = null">✕</button>
+          </span>
           <div v-if="error" class="alert alert-danger py-2 px-3 mt-2 mb-0" role="alert">{{ error }}</div>
         </form>
 
@@ -203,7 +209,7 @@ export default {
       loading: true,
       wishlist: [],
       myBooks: [],
-      form: { title: '', author: '' },
+      form: { title: '', author: '', work_key: null, link: null },
       saving: false,
       error: '',
       filter: 'all',
@@ -278,7 +284,7 @@ export default {
       this.saving = true
       try {
         const res = await axios.post('/api/wishlist', this.form)
-        this.form = { title: '', author: '' }
+        this.form = { title: '', author: '', work_key: null, link: null }
         // pārlādē, lai redz cik eksemplāru jau ir pieejami
         const { data } = await axios.get('/api/wishlist')
         this.wishlist = data

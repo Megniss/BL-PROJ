@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Support\WorkKey;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -65,6 +66,7 @@ class PerformanceSeeder extends Seeder
                 'title' => $first[$a] . $second[$b],
                 // autors atkarīgs no nosaukuma, lai sakrīt grupas
                 'author' => $authors[($a * 7 + $b) % count($authors)],
+                'work_key' => WorkKey::plain($first[$a] . $second[$b], $authors[($a * 7 + $b) % count($authors)]),
                 'genre' => $genres[($a + $b) % count($genres)],
                 'language' => $languages[mt_rand(0, 2)],
                 'condition' => $conditions[mt_rand(0, 3)],

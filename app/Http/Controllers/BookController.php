@@ -5,15 +5,18 @@ namespace App\Http\Controllers;
 use App\Models\Book;
 use App\Models\User;
 use App\Support\Distance;
+use App\Support\OpenLibrary;
 use App\Support\WishlistMatcher;
+use App\Support\WorkKey;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class BookController extends Controller
 {
-    // grāmatas, ko var dabūt apmaiņā - viena kartīte katram nosaukumam + autoram
+    // grāmatas, ko var dabūt apmaiņā - viena kartīte katrai grāmatai (work_key)
     public function browse(Request $request)
     {
         $user = auth('sanctum')->user();
@@ -22,11 +25,12 @@ class BookController extends Controller
         $query = $this->swappableCopies($user);
 
         if ($search = $request->query('search')) {
-            $query->where(function ($q) use ($search) {
-                $q->where('books.title', 'like', "%{$search}%")
-                  ->orWhere('books.author', 'like', "%{$search}%")
-                  ->orWhere('books.genre', 'like', "%{$search}%");
-            });
+            // atrod visu grupu, ja kaut viens eksemplārs atbilst (meklē "1984", parādās arī "Nineteen Eighty-Four")
+            $query->whereIn('books.work_key', Book::select('work_key')->where(function ($q) use ($search) {
+                $q->where('title', 'like', "%{$search}%")
+                  ->orWhere('author', 'like', "%{$search}%")
+                  ->orWhere('genre', 'like', "%{$search}%");
+            }));
         }
 
         if ($genres = $request->query('genres')) {
@@ -45,30 +49,24 @@ class BookController extends Controller
         // visu eksemplāru vērtējumi kopā, saskaitīti vienreiz un pievienoti ar join
         $ratings = DB::table('ratings as r')
             ->join('books as rb', 'rb.id', '=', 'r.book_id')
-            ->selectRaw('lower(rb.title) as rt, lower(rb.author) as ra, avg(r.stars) as avg_stars, count(*) as cnt')
-            ->groupByRaw('lower(rb.title), lower(rb.author)');
+            ->selectRaw('rb.work_key as wk, avg(r.stars) as avg_stars, count(*) as cnt')
+            ->groupBy('rb.work_key');
 
         // cik reizes šī grāmata samainīta (pieņemtas apmaiņas, kur to izvēlējās), kārtošanai "most_swapped"
         $swaps = DB::table('swap_requests as s')
             ->join('books as sb', 'sb.id', '=', 's.wanted_book_id')
             ->where('s.status', 'accepted')
-            ->selectRaw('lower(sb.title) as st, lower(sb.author) as sa, count(*) as cnt')
-            ->groupByRaw('lower(sb.title), lower(sb.author)');
+            ->selectRaw('sb.work_key as wk, count(*) as cnt')
+            ->groupBy('sb.work_key');
 
-        $query->leftJoinSub($ratings, 'rs', function ($join) {
-                $join->on('rs.rt', '=', DB::raw('lower(books.title)'))
-                    ->on('rs.ra', '=', DB::raw('lower(books.author)'));
-            })
-            ->leftJoinSub($swaps, 'sw', function ($join) {
-                $join->on('sw.st', '=', DB::raw('lower(books.title)'))
-                    ->on('sw.sa', '=', DB::raw('lower(books.author)'));
-            })
+        $query->leftJoinSub($ratings, 'rs', 'rs.wk', '=', 'books.work_key')
+            ->leftJoinSub($swaps, 'sw', 'sw.wk', '=', 'books.work_key')
             ->selectRaw('coalesce(max(sw.cnt), 0) as swaps_count')
             ->selectRaw('max(books.id) as rep_id, count(*) as copies_count, max(books.created_at) as newest')
             ->selectRaw('max(books.cover_image) as any_cover')
             ->selectRaw('max(rs.avg_stars) as ratings_avg_stars')
             ->selectRaw('coalesce(max(rs.cnt), 0) as ratings_count')
-            ->groupByRaw('lower(books.title), lower(books.author)');
+            ->groupBy('books.work_key');
 
         if ($distance) {
             $query->selectRaw("min($distance) as distance_sq");
@@ -80,15 +78,15 @@ class BookController extends Controller
         }
 
         match ($sort) {
-            'title_desc' => $query->orderByRaw('lower(books.title) desc'),
-            'author_asc' => $query->orderByRaw('lower(books.author) asc'),
-            'author_desc' => $query->orderByRaw('lower(books.author) desc'),
+            'title_desc' => $query->orderByRaw('min(lower(books.title)) desc'),
+            'author_asc' => $query->orderByRaw('min(lower(books.author)) asc'),
+            'author_desc' => $query->orderByRaw('min(lower(books.author)) desc'),
             'newest' => $query->orderByDesc('newest'),
             'popular' => $query->orderByDesc('ratings_count'),
             'top_rated' => $query->orderByDesc('ratings_avg_stars'),
-            'most_swapped' => $query->orderByDesc('swaps_count')->orderByRaw('lower(books.title) asc'),
+            'most_swapped' => $query->orderByDesc('swaps_count')->orderByRaw('min(lower(books.title)) asc'),
             'nearest' => $query->orderByRaw('distance_sq is null')->orderBy('distance_sq'),
-            default => $query->orderByRaw('lower(books.title) asc'),
+            default => $query->orderByRaw('min(lower(books.title)) asc'),
         };
 
         $perPage = min((int) $request->query('per_page', 12), 500);
@@ -131,14 +129,14 @@ class BookController extends Controller
             ->with('user:id,latitude,longitude')
             ->orderBy('title')
             ->get()
-            ->reject(fn($b) => $mine->contains($this->key($b->title, $b->author)));
+            ->reject(fn($b) => $mine->contains($b->work_key));
 
         $points = [];
         foreach ($books as $book) {
             $lat = $this->coarse($book->user->latitude, 0.05);
             $lng = $this->coarse($book->user->longitude, 0.08);
             $cell = "$lat,$lng";
-            $key = $this->key($book->title, $book->author);
+            $key = $book->work_key;
 
             $points[$cell] ??= ['lat' => $lat, 'lng' => $lng, 'books' => []];
 
@@ -171,13 +169,17 @@ class BookController extends Controller
     public function copies(Request $request)
     {
         $data = $request->validate([
-            'title' => ['required', 'string'],
-            'author' => ['required', 'string'],
+            'work_key' => ['required_without:title', 'nullable', 'string'],
+            'title' => ['required_without:work_key', 'nullable', 'string'],
+            'author' => ['required_without:work_key', 'nullable', 'string'],
         ]);
+
+        // vecās saites (e-pastā) nāk ar title + author
+        $key = $data['work_key'] ?? WorkKey::find($data['title'], $data['author']);
 
         $user = auth('sanctum')->user();
 
-        if ($user && $this->ownedKeys($user)->contains($this->key($data['title'], $data['author']))) {
+        if ($user && $this->ownedKeys($user)->contains($key)) {
             return response()->json(['i_have' => true, 'copies' => []]);
         }
 
@@ -185,8 +187,7 @@ class BookController extends Controller
             ->with('user:id,name')
             ->withAvg('ratings', 'stars')
             ->withCount('ratings')
-            ->whereRaw('lower(books.title) = ?', [mb_strtolower($data['title'])])
-            ->whereRaw('lower(books.author) = ?', [mb_strtolower($data['author'])]);
+            ->where('books.work_key', $key);
 
         if ($user?->hasLocation()) {
             $query->selectRaw($this->ownerDistanceSql($user) . ' as distance_sq')
@@ -205,10 +206,11 @@ class BookController extends Controller
         return response()->json(['i_have' => false, 'copies' => $copies]);
     }
 
-    // ieteikumi pievienojot grāmatu - jau esošie nosaukumi
+    // ieteikumi pievienojot grāmatu - vispirms jau esošās, tad no Open Library kataloga
     public function autocomplete(Request $request)
     {
-        $q = $this->normalize((string) $request->query('q', ''));
+        $raw = trim((string) $request->query('q', ''));
+        $q = $this->normalize($raw);
 
         if (mb_strlen($q) < 2) {
             return response()->json([]);
@@ -216,19 +218,29 @@ class BookController extends Controller
 
         $mine = $this->ownedKeys($request->user());
 
-        $results = Book::where('status', '!=', 'Removed')
+        $local = Book::where('status', '!=', 'Removed')
             ->where(fn($w) => $w->where('title', 'like', "%{$q}%")->orWhere('author', 'like', "%{$q}%"))
-            ->selectRaw('min(title) as title, min(author) as author, min(genre) as genre, count(*) as copies')
-            ->groupByRaw('lower(title), lower(author)')
+            ->selectRaw('min(title) as title, min(author) as author, min(genre) as genre, work_key, count(*) as copies')
+            ->groupBy('work_key')
             ->orderByDesc('copies')
-            ->limit(8)
+            ->limit(5)
             ->get()
             ->map(fn($b) => [
                 'title' => $b->title,
                 'author' => $b->author,
                 'genre' => $b->genre,
-                'mine' => $mine->contains($this->key($b->title, $b->author)),
+                'work_key' => $b->work_key,
+                'source' => 'local',
             ]);
+
+        // katalogs - tikai tie darbi, kuru mums vēl nav sarakstā
+        $catalog = collect(OpenLibrary::search($raw))
+            ->reject(fn($c) => $local->contains('work_key', $c['work_key']))
+            ->map(fn($c) => [...$c, 'genre' => null, 'source' => 'catalog']);
+
+        $results = $local->concat($catalog)
+            ->map(fn($b) => [...$b, 'mine' => $mine->contains($b['work_key'])])
+            ->values();
 
         return response()->json($results);
     }
@@ -264,7 +276,7 @@ class BookController extends Controller
             // ar 10 000 grāmatām not exists bija ~5 s (NFP-02)
             $query->where('books.user_id', '!=', $user->id)
                 ->whereRaw(
-                    "(lower(books.title), lower(books.author)) not in (select lower(mine.title), lower(mine.author) from books as mine where mine.user_id = ? and mine.status != 'Removed')",
+                    "books.work_key not in (select mine.work_key from books as mine where mine.user_id = ? and mine.status != 'Removed')",
                     [$user->id]
                 );
         }
@@ -282,13 +294,7 @@ class BookController extends Controller
     // grāmatas, kas lietotājam jau ir
     private function ownedKeys(User $user)
     {
-        return $user->books()->where('status', '!=', 'Removed')->get(['title', 'author'])
-            ->map(fn($b) => $this->key($b->title, $b->author));
-    }
-
-    private function key(string $title, string $author): string
-    {
-        return mb_strtolower($title) . '|' . mb_strtolower($author);
+        return $user->books()->where('status', '!=', 'Removed')->pluck('work_key');
     }
 
     // tāpat kā saglabājot - bez atstarpēm
@@ -305,7 +311,7 @@ class BookController extends Controller
         // kas citi meklē šīs grāmatas (no vēlmju sarakstiem)
         $wanted = WishlistMatcher::wantedBy($user, $books->where('status', '!=', 'Removed'));
         $books->each(function ($b) use ($wanted) {
-            $w = $wanted[WishlistMatcher::key($b->title, $b->author)] ?? null;
+            $w = $wanted[$b->work_key] ?? null;
             $b->wanted_count = $w['count'] ?? 0;
             $b->wanted_by = $w['users'] ?? [];
         });
@@ -330,7 +336,7 @@ class BookController extends Controller
 
         $data = $request->validate([
             'title' => ['required', 'string', 'min:2', 'max:255',
-                'regex:/[\p{L}]/u',
+                'regex:/[\p{L}\p{N}]/u',
                 Rule::unique('books')->where(fn($q) => $q->where('user_id', $userId)->where('author', $request->input('author')))],
             'author' => ['required', 'string', 'min:2', 'max:255',
                 'regex:/^[\p{L}\s\'\-\.]+$/u'],
@@ -341,18 +347,19 @@ class BookController extends Controller
         ], [
             'title.unique' => 'You already have a book with this title and author in your library.',
             'title.min' => 'Title must be at least 2 characters.',
-            'title.regex' => 'Title must contain at least one letter.',
+            'title.regex' => 'Title must contain at least one letter or number.',
             'author.min' => 'Author name must be at least 2 characters.',
             'author.regex' => 'Author name can only contain letters, spaces, hyphens, apostrophes, and dots.',
         ]);
 
-        $book = $request->user()->books()->create($data);
+        $key = $this->resolveKey($request, $data);
+        $this->ensureNotOwned($request->user(), $key);
+
+        $book = $request->user()->books()->create([...$data, 'work_key' => $key]);
+        WorkKey::adopt($key, $book->title, $book->author);
 
         // pievienoja - pats vairs nemeklē, citiem paziņojam
-        $request->user()->wishlist()
-            ->whereRaw('lower(title) = ?', [mb_strtolower($book->title)])
-            ->whereRaw('lower(author) = ?', [mb_strtolower($book->author)])
-            ->delete();
+        $request->user()->wishlist()->where('work_key', $book->work_key)->delete();
         WishlistMatcher::bookAdded($book->fresh());
 
         return response()->json($book, 201);
@@ -388,7 +395,7 @@ class BookController extends Controller
 
         $data = $request->validate([
             'title' => ['required', 'string', 'min:2', 'max:255',
-                'regex:/[\p{L}]/u',
+                'regex:/[\p{L}\p{N}]/u',
                 Rule::unique('books')->where(fn($q) => $q->where('user_id', $userId)->where('author', $request->input('author')))->ignore($book->id)],
             'author' => ['required', 'string', 'min:2', 'max:255',
                 'regex:/^[\p{L}\s\'\-\.]+$/u'],
@@ -399,13 +406,58 @@ class BookController extends Controller
         ], [
             'title.unique' => 'You already have a book with this title and author in your library.',
             'title.min' => 'Title must be at least 2 characters.',
-            'title.regex' => 'Title must contain at least one letter.',
+            'title.regex' => 'Title must contain at least one letter or number.',
             'author.min' => 'Author name must be at least 2 characters.',
             'author.regex' => 'Author name can only contain letters, spaces, hyphens, apostrophes, and dots.',
         ]);
 
-        $book->update($data);
+        $key = $this->resolveKey($request, $data, $book);
+        $this->ensureNotOwned($request->user(), $key, $book);
+
+        $book->update([...$data, 'work_key' => $key]);
+        WorkKey::adopt($key, $book->title, $book->author);
+
         return response()->json($book);
+    }
+
+    // kurā grupā grāmata iet:
+    // izvēlēta no ieteikumiem -> tā atslēga, noņemta sasaiste -> pēc nosaukuma,
+    // citādi sasaistīta paliek kā bija, nesasaistīta - pēc nosaukuma
+    private function resolveKey(Request $request, array $data, ?Book $book = null): string
+    {
+        $picked = $request->input('work_key');
+
+        if ($picked !== null && $picked !== '') {
+            if (!is_string($picked) || !WorkKey::valid($picked)) {
+                throw ValidationException::withMessages(['title' => 'This book link is not valid. Pick the book again.']);
+            }
+            return $picked;
+        }
+
+        if ($request->boolean('unlink')) {
+            return WorkKey::plain($data['title'], $data['author']);
+        }
+
+        if ($book && WorkKey::isLinked($book)) {
+            return $book->work_key;
+        }
+
+        return WorkKey::find($data['title'], $data['author']);
+    }
+
+    // tā pati grāmata ar citu nosaukumu (1984 / Nineteen Eighty-Four) - otrreiz nevar
+    private function ensureNotOwned(User $user, string $key, ?Book $except = null): void
+    {
+        $owned = $user->books()->where('status', '!=', 'Removed')
+            ->where('work_key', $key)
+            ->when($except, fn($q) => $q->where('id', '!=', $except->id))
+            ->exists();
+
+        if ($owned) {
+            throw ValidationException::withMessages([
+                'title' => 'You already have a book with this title and author in your library.',
+            ]);
+        }
     }
 
     public function destroy(Request $request, Book $book)
@@ -469,10 +521,9 @@ class BookController extends Controller
     {
         $repIds = $this->swappableCopies(auth('sanctum')->user())
             ->where(fn($q) => $q->where('books.genre', $book->genre)->orWhere('books.language', $book->language))
-            ->where(fn($q) => $q->whereRaw('lower(books.title) != ?', [mb_strtolower($book->title)])
-                ->orWhereRaw('lower(books.author) != ?', [mb_strtolower($book->author)]))
+            ->where('books.work_key', '!=', $book->work_key)
             ->selectRaw('max(books.id) as rep_id')
-            ->groupByRaw('lower(books.title), lower(books.author)')
+            ->groupBy('books.work_key')
             ->inRandomOrder()
             ->limit(6)
             ->pluck('rep_id');

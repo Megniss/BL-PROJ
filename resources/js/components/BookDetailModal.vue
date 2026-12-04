@@ -152,7 +152,9 @@ export default {
     async fetchCopies(book) {
       this.loadingCopies = true
       try {
-        const { data } = await axios.get('/api/browse/copies', { params: { title: book.title, author: book.author } })
+        // work_key apvieno arī citādi uzrakstītus nosaukumus, title/author - saitēm no e-pasta
+        const params = book.work_key ? { work_key: book.work_key } : { title: book.title, author: book.author }
+        const { data } = await axios.get('/api/browse/copies', { params })
         this.copies = data.copies
         this.iHave = data.i_have
       } catch { /* klusums */ } finally {

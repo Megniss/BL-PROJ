@@ -7,11 +7,13 @@ use App\Models\Book;
 use App\Models\Rating;
 use App\Models\SwapRequest;
 use App\Models\User;
+use App\Models\Wishlist;
 use App\Notifications\BookDeletedByAdmin;
 use App\Notifications\BookUnderReview;
 use App\Notifications\SwapAccepted;
 use App\Notifications\SwapDeclined;
 use App\Support\LatvianCities;
+use App\Support\WorkKey;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -71,6 +73,12 @@ class AdminController extends Controller
             ->get(['target_id', 'reason'])
             ->pluck('reason', 'target_id');
 
+        // kādi vēl nosaukumi ir tajā pašā grupā (apvienotas grāmatas)
+        $groupTitles = Book::where('status', '!=', 'Removed')
+            ->get(['title', 'author', 'work_key'])
+            ->groupBy('work_key')
+            ->map(fn($g) => $g->unique(fn($b) => mb_strtolower($b->title . '|' . $b->author)));
+
         $books = Book::with('user:id,name,is_blocked,deleted_at')
             ->withAvg('ratings', 'stars')
             ->withCount('ratings')
@@ -96,6 +104,12 @@ class AdminController extends Controller
                 'rating_avg' => $b->ratings_avg_stars ? round($b->ratings_avg_stars, 1) : null,
                 'rating_count' => $b->ratings_count,
                 'review_reason' => $b->status === 'UnderReview' ? ($reviewReasons[$b->id] ?? null) : null,
+                'work_key' => $b->work_key,
+                'catalog' => WorkKey::isCatalog($b->work_key),
+                'other_titles' => ($groupTitles[$b->work_key] ?? collect())
+                    ->reject(fn($o) => mb_strtolower($o->title . '|' . $o->author) === mb_strtolower($b->title . '|' . $b->author))
+                    ->map(fn($o) => $o->title . ' - ' . $o->author)
+                    ->values(),
             ]);
 
         return response()->json($books);
@@ -198,6 +212,59 @@ class AdminController extends Controller
         $book->update(['status' => 'Available']);
         $this->log($request, 'unreview_book', 'book', $book->id, $book->title);
         return response()->json(['status' => 'Available']);
+    }
+
+    // divas grāmatas ir viena un tā pati (1984 / Nineteen Eighty-Four) - visi eksemplāri vienā kartītē
+    public function mergeBooks(Request $request)
+    {
+        $data = $request->validate([
+            'book_id' => ['required', 'integer', 'exists:books,id'],
+            'into_id' => ['required', 'integer', 'exists:books,id'],
+        ]);
+
+        $book = Book::find($data['book_id']);
+        $into = Book::find($data['into_id']);
+
+        if ($book->work_key === $into->work_key) {
+            return response()->json(['message' => 'These books are already in one group.'], 422);
+        }
+
+        // Open Library atslēgu saglabā, lai jaunas grāmatas no kataloga nonāk tajā pašā grupā
+        [$from, $to] = WorkKey::isCatalog($book->work_key) && !WorkKey::isCatalog($into->work_key)
+            ? [$into->work_key, $book->work_key]
+            : [$book->work_key, $into->work_key];
+
+        DB::transaction(function () use ($from, $to) {
+            Book::where('work_key', $from)->update(['work_key' => $to]);
+            Wishlist::where('work_key', $from)->update(['work_key' => $to]);
+        });
+
+        $this->log($request, 'merge_books', 'book', $into->id, "{$book->title} → {$into->title}");
+
+        return response()->json(['work_key' => $to]);
+    }
+
+    // atdala nosaukumu no grupas - tie paši nosaukums + autors atpakaļ savā kartītē
+    public function splitBook(Request $request, Book $book)
+    {
+        $plain = WorkKey::plain($book->title, $book->author);
+
+        if ($book->work_key === $plain) {
+            return response()->json(['message' => 'This is the main title of the group. Split the other title instead.'], 422);
+        }
+
+        $sameTitle = fn($q) => $q->where('work_key', $book->work_key)
+            ->whereRaw('lower(title) = ?', [mb_strtolower($book->title)])
+            ->whereRaw('lower(author) = ?', [mb_strtolower($book->author)]);
+
+        DB::transaction(function () use ($sameTitle, $plain) {
+            Book::where($sameTitle)->update(['work_key' => $plain]);
+            Wishlist::where($sameTitle)->update(['work_key' => $plain]);
+        });
+
+        $this->log($request, 'split_book', 'book', $book->id, $book->title);
+
+        return response()->json(['work_key' => $plain]);
     }
 
     public function swaps()

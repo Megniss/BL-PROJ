@@ -74,10 +74,9 @@ class UserController extends Controller
 
         // atzīmē grāmatas, kas man jau ir
         if ($authUser && $authUser->id !== $user->id) {
-            $mine = $authUser->books()->where('status', '!=', 'Removed')->get(['title', 'author'])
-                ->map(fn($b) => mb_strtolower($b->title . '|' . $b->author));
+            $mine = $authUser->books()->where('status', '!=', 'Removed')->pluck('work_key');
 
-            $books->each(fn($b) => $b->i_have = $mine->contains(mb_strtolower($b->title . '|' . $b->author)));
+            $books->each(fn($b) => $b->i_have = $mine->contains($b->work_key));
         }
 
         $swapsCount = SwapRequest::where('status', 'accepted')

@@ -173,4 +173,68 @@ class BookGroupingTest extends TestCase
         $this->assertTrue($library->firstWhere('title', 'HarryPotter')['i_have']);
         $this->assertFalse($library->firstWhere('title', 'Dune')['i_have']);
     }
+
+    // apvienotas grāmatas - dažādi nosaukumi, viena atslēga
+
+    private function merged(): array
+    {
+        $a = $this->copy(User::factory()->create(), '1984', 'GeorgeOrwell');
+        $b = $this->copy(User::factory()->create(), 'NineteenEighty-Four', 'GeorgeOrwell');
+        $b->update(['work_key' => $a->work_key]);
+
+        return [$a, $b];
+    }
+
+    public function test_different_titles_with_same_key_are_one_card(): void
+    {
+        [$a] = $this->merged();
+
+        $this->getJson('/api/browse')
+             ->assertJsonPath('total', 1)
+             ->assertJsonPath('data.0.copies_count', 2);
+
+        $this->getJson('/api/browse/copies?work_key=' . urlencode($a->work_key))
+             ->assertJsonCount(2, 'copies');
+
+        // vecā saite ar title + author atrod to pašu grupu
+        $this->getJson('/api/browse/copies?title=NineteenEighty-Four&author=GeorgeOrwell')
+             ->assertJsonCount(2, 'copies');
+    }
+
+    public function test_search_finds_whole_group(): void
+    {
+        $this->merged();
+
+        $this->getJson('/api/browse?search=1984')
+             ->assertJsonPath('total', 1)
+             ->assertJsonPath('data.0.copies_count', 2);
+    }
+
+    public function test_typed_book_joins_existing_group(): void
+    {
+        [$a] = $this->merged();
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/api/books', [
+            'title' => 'Nineteen Eighty-Four', 'author' => 'George Orwell',
+            'genre' => 'Klasika', 'language' => 'English', 'condition' => 'Good',
+        ])->assertCreated()->assertJsonPath('work_key', $a->work_key);
+    }
+
+    public function test_cannot_add_same_book_under_other_title(): void
+    {
+        [$a] = $this->merged();
+
+        $this->actingAs($a->user)->postJson('/api/books', [
+            'title' => 'Nineteen Eighty-Four', 'author' => 'George Orwell',
+            'genre' => 'Klasika', 'language' => 'English', 'condition' => 'Good',
+        ])->assertUnprocessable()->assertJsonValidationErrors('title');
+    }
+
+    public function test_book_i_have_under_other_title_is_hidden(): void
+    {
+        [$a] = $this->merged();
+
+        $this->actingAs($a->user)->getJson('/api/browse')->assertJsonPath('total', 0);
+    }
 }

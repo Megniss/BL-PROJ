@@ -171,11 +171,13 @@
                 url="/api/books/autocomplete"
                 required
                 :disabled-when="item => item.mine"
-                @select="pickExistingBook"
+                @select="pickBook"
               >
                 <template #default="{ item }">
                   <span class="fw-semibold">{{ item.title }}</span>
                   <span class="text-muted"> - {{ item.author }}</span>
+                  <span v-if="item.year" class="text-muted"> ({{ item.year }})</span>
+                  <span v-if="item.source === 'catalog'" class="autocomplete-badge">{{ t('link.catalog') }}</span>
                   <span v-if="item.mine" class="autocomplete-note">{{ t('copies.iHaveShort') }}</span>
                 </template>
               </AutocompleteInput>
@@ -189,6 +191,12 @@
                 required
                 @select="author => form.author = author"
               />
+            </div>
+            <div v-if="form.link || form.wasLinked" class="col-12">
+              <span class="link-chip">
+                🔗 {{ form.link ? t('link.linked') + ': ' + form.link.title + ' - ' + form.link.author : t('link.linkedCatalog') }}
+                <button type="button" class="link-chip-x" :aria-label="t('link.remove')" :title="t('link.remove')" @click="unlinkBook">✕</button>
+              </span>
             </div>
             <div class="col-6">
               <label for="book-genre" class="form-label fw-semibold">{{ t('modal.fieldGenre') }}</label>
@@ -525,16 +533,27 @@ export default {
       }
     },
 
-    // izvēlēta jau esoša grāmata - nosaukums un autors sakritīs precīzi
-    pickExistingBook(book) {
+    // izvēlēta grāmata no ieteikumiem - pievienojas tai pašai kartītei
+    // nosaukumu pēc tam drīkst mainīt (piem. uz latvisko), sasaiste paliek
+    pickBook(book) {
       this.form.title = book.title
       this.form.author = book.author
-      this.form.genre = book.genre
+      if (book.genre) this.form.genre = book.genre
+      this.form.work_key = book.work_key
+      this.form.link = { title: book.title, author: book.author }
+      this.form.unlink = false
+    },
+
+    unlinkBook() {
+      this.form.work_key = null
+      this.form.link = null
+      this.form.wasLinked = false
+      this.form.unlink = true
     },
 
     openAddModal() {
       this.editingBook = null
-      this.form = { title: '', author: '', genre: '', language: '', condition: 'Good', status: 'Available', description: '' }
+      this.form = { title: '', author: '', genre: '', language: '', condition: 'Good', status: 'Available', description: '', work_key: null, link: null, unlink: false }
       this.formError = ''
       this.coverFile = null
       this.coverPreview = null
@@ -544,7 +563,8 @@ export default {
 
     openEditModal(book) {
       this.editingBook = book
-      this.form = { ...book }
+      // atslēgu sūta tikai, ja izvēlas no jauna - citādi serveris saglabā esošo sasaisti
+      this.form = { ...book, work_key: null, link: null, unlink: false, wasLinked: (book.work_key || '').startsWith('ol:') }
       this.formError = ''
       this.coverFile = null
       this.coverPreview = null

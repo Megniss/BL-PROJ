@@ -226,4 +226,23 @@ class WishlistTest extends TestCase
 
         $this->assertDatabaseCount('wishlists', 0);
     }
+
+    public function test_wish_matches_book_with_other_title(): void
+    {
+        Notification::fake();
+        $wisher = User::factory()->create();
+        $owner = User::factory()->create();
+
+        $first = Book::factory()->create(['title' => '1984', 'author' => 'GeorgeOrwell', 'status' => 'Removed']);
+        Book::factory()->create(['title' => 'NineteenEighty-Four', 'author' => 'GeorgeOrwell', 'status' => 'Removed', 'work_key' => $first->work_key]);
+
+        $this->actingAs($wisher)->postJson('/api/wishlist', ['title' => '1984', 'author' => 'George Orwell'])->assertCreated();
+
+        $this->actingAs($owner)->postJson('/api/books', [
+            'title' => 'Nineteen Eighty-Four', 'author' => 'George Orwell',
+            'genre' => 'Klasika', 'language' => 'English', 'condition' => 'Good',
+        ])->assertCreated();
+
+        Notification::assertSentTo($wisher, WishlistMatch::class);
+    }
 }

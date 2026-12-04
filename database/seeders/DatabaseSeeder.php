@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Support\WorkKey;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -269,6 +270,9 @@ class DatabaseSeeder extends Seeder
                 'updated_at' => '2026-03-27 08:00:00',
             ],
         ];
+
+        // insert apiet modeli, tāpēc atslēgu ieliekam paši
+        $books = array_map(fn($b) => $b + ['work_key' => WorkKey::plain($b['title'], $b['author'])], $books);
 
         DB::table('books')->insert($books);
     }

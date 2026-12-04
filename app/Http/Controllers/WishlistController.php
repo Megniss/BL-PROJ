@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Book;
 use App\Models\Wishlist;
+use App\Support\WorkKey;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -17,12 +18,11 @@ class WishlistController extends Controller
         $user = $request->user();
 
         // ja grāmata jau ir pašam (piem. dabūja apmaiņā) - no saraksta ārā
-        $owned = $user->books()->where('status', '!=', 'Removed')->get(['title', 'author'])
-            ->map(fn($b) => mb_strtolower($b->title) . '|' . mb_strtolower($b->author));
+        $owned = $user->books()->where('status', '!=', 'Removed')->pluck('work_key');
 
         $items = $user->wishlist()->latest()->get();
         foreach ($items as $i => $item) {
-            if ($owned->contains(mb_strtolower($item->title) . '|' . mb_strtolower($item->author))) {
+            if ($owned->contains($item->work_key)) {
                 $item->delete();
                 $items->forget($i);
             }
@@ -36,8 +36,7 @@ class WishlistController extends Controller
                 ->where('user_id', '!=', $user->id)
                 ->whereNotIn('user_id', $blocked)
                 ->whereHas('user', fn($q) => $q->where('is_blocked', false))
-                ->whereRaw('lower(title) = ?', [mb_strtolower($item->title)])
-                ->whereRaw('lower(author) = ?', [mb_strtolower($item->author)])
+                ->where('work_key', $item->work_key)
                 ->count();
             return $item;
         });
@@ -56,21 +55,25 @@ class WishlistController extends Controller
         ]);
 
         $data = $request->validate([
-            'title' => ['required', 'string', 'min:2', 'max:255', 'regex:/[\p{L}]/u',
+            'title' => ['required', 'string', 'min:2', 'max:255', 'regex:/[\p{L}\p{N}]/u',
                 Rule::unique('wishlists')->where(fn($q) => $q->where('user_id', $user->id)->where('author', $request->input('author')))],
             'author' => ['required', 'string', 'min:2', 'max:255', 'regex:/^[\p{L}\s\'\-\.]+$/u'],
         ], [
             'title.unique' => 'This book is already in your wishlist.',
             'title.min' => 'Title must be at least 2 characters.',
-            'title.regex' => 'Title must contain at least one letter.',
+            'title.regex' => 'Title must contain at least one letter or number.',
             'author.min' => 'Author name must be at least 2 characters.',
             'author.regex' => 'Author name can only contain letters, spaces, hyphens, apostrophes, and dots.',
         ]);
 
-        $ownsIt = $user->books()->where('status', '!=', 'Removed')
-            ->whereRaw('lower(title) = ?', [mb_strtolower($data['title'])])
-            ->whereRaw('lower(author) = ?', [mb_strtolower($data['author'])])
-            ->exists();
+        // izvēlēta no ieteikumiem (katalogs vai esoša grupa) vai pēc nosaukuma
+        $picked = $request->input('work_key');
+        if ($picked && (!is_string($picked) || !WorkKey::valid($picked))) {
+            return response()->json(['message' => 'This book link is not valid. Pick the book again.'], 422);
+        }
+        $key = $picked ?: WorkKey::find($data['title'], $data['author']);
+
+        $ownsIt = $user->books()->where('status', '!=', 'Removed')->where('work_key', $key)->exists();
         if ($ownsIt) {
             return response()->json(['message' => 'You already have this book in your library.'], 422);
         }
@@ -79,13 +82,17 @@ class WishlistController extends Controller
             return response()->json(['message' => 'Your wishlist is full (max ' . self::MAX_ITEMS . ' books).'], 422);
         }
 
-        $item = $user->wishlist()->create($data);
+        if ($user->wishlist()->where('work_key', $key)->exists()) {
+            return response()->json(['message' => 'This book is already in your wishlist.'], 422);
+        }
+
+        $item = $user->wishlist()->create([...$data, 'work_key' => $key]);
+        WorkKey::adopt($key, $item->title, $item->author);
 
         // vai kādam vispār ir šī grāmata (frontā rāda popup, ja nav)
         $item->exists_anywhere = Book::where('status', '!=', 'Removed')
             ->where('user_id', '!=', $user->id)
-            ->whereRaw('lower(title) = ?', [mb_strtolower($data['title'])])
-            ->whereRaw('lower(author) = ?', [mb_strtolower($data['author'])])
+            ->where('work_key', $key)
             ->exists();
 
         return response()->json($item, 201);

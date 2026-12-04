@@ -237,6 +237,12 @@
         </div>
         <p v-if="!filteredBooks.length" class="text-muted text-center py-4 mb-0">{{ t('admin.book.none') }}</p>
 
+        <!-- apvienošana: izvēlas pirmo grāmatu, tad to, ar kuru tā ir viena un tā pati -->
+        <div v-if="mergeSource" class="merge-bar mb-3" role="status">
+          <span>🔗 {{ t('admin.merge.pick').replace('{title}', mergeSource.title) }}</span>
+          <button class="btn btn-sm btn-outline-secondary" @click="mergeSource = null">{{ t('admin.merge.cancel') }}</button>
+        </div>
+
         <!-- katra grāmata kā kartīte: kreisajā pusē grāmata, labajā īpašnieks un vēsture -->
         <div class="swap-list desk-only" :aria-label="t('admin.books')">
           <article v-for="b in pagedBooks" :key="b.id" class="swap-item" :class="'book-item-' + b.status" data-testid="admin-book">
@@ -245,6 +251,9 @@
               <span class="swap-id">#{{ b.id }}</span>
               <span class="swap-when">{{ t('admin.book.added') }} {{ fmtDate(b.created_at) }}</span>
               <div class="swap-actions">
+                <button v-if="mergeSource && mergeSource.work_key !== b.work_key" class="ab btn btn-sm btn-primary" @click="mergeInto(b)">{{ t('admin.btn.mergeHere') }}</button>
+                <button v-else-if="!mergeSource" class="ab btn btn-sm btn-outline-secondary" @click="mergeSource = b">{{ t('admin.btn.merge') }}</button>
+                <button v-if="canSplit(b)" class="ab btn btn-sm btn-outline-secondary" @click="splitBook(b)">{{ t('admin.btn.split') }}</button>
                 <button v-if="b.status !== 'UnderReview'" class="ab btn btn-sm btn-outline-info" @click="reviewBook(b)">{{ t('admin.btn.review') }}</button>
                 <button v-if="b.status === 'UnderReview'" class="ab btn btn-sm btn-outline-success" @click="unreviewBook(b)">{{ t('admin.btn.unreview') }}</button>
                 <button class="ab btn btn-sm btn-outline-danger" @click="deleteBook(b)">{{ t('admin.btn.delete') }}</button>
@@ -263,7 +272,9 @@
                       <span class="book-chip">{{ b.genre }}</span>
                       <span class="book-chip">{{ b.language }}</span>
                       <span class="book-chip">{{ b.condition }}</span>
+                      <span v-if="b.catalog" class="book-chip">Open Library</span>
                     </div>
+                    <p v-if="b.other_titles?.length" class="book-same">🔗 {{ t('admin.book.sameAs') }}: {{ b.other_titles.join(', ') }}</p>
                     <p v-if="b.description" class="book-desc">{{ b.description }}</p>
                   </div>
                 </div>
@@ -300,6 +311,7 @@
               </td>
               <td :data-label="t('admin.col.status')">{{ t('books.status.' + b.status) || b.status }}</td>
               <td :data-label="t('admin.col.author')">{{ b.author }}</td>
+              <td v-if="b.other_titles?.length" :data-label="t('admin.book.sameAs')">{{ b.other_titles.join(', ') }}</td>
               <td :data-label="t('admin.col.genre')">{{ b.genre }} · {{ b.language }} · {{ b.condition }}</td>
               <td :data-label="t('admin.col.owner')">
                 {{ b.owner?.name ?? '?' }}
@@ -315,6 +327,13 @@
               <td class="ab-col">
                 <button v-if="b.status !== 'UnderReview'" class="ab btn btn-sm btn-outline-info" @click="reviewBook(b)">{{ t('admin.btn.review') }}</button>
                 <button v-if="b.status === 'UnderReview'" class="ab btn btn-sm btn-outline-success" @click="unreviewBook(b)">{{ t('admin.btn.unreview') }}</button>
+              </td>
+              <td class="ab-col">
+                <button v-if="mergeSource && mergeSource.work_key !== b.work_key" class="ab btn btn-sm btn-primary" @click="mergeInto(b)">{{ t('admin.btn.mergeHere') }}</button>
+                <button v-else-if="!mergeSource" class="ab btn btn-sm btn-outline-secondary" @click="mergeSource = b">{{ t('admin.btn.merge') }}</button>
+              </td>
+              <td v-if="canSplit(b)" class="ab-col">
+                <button class="ab btn btn-sm btn-outline-secondary" @click="splitBook(b)">{{ t('admin.btn.split') }}</button>
               </td>
               <td class="ab-col">
                 <button class="ab btn btn-sm btn-outline-danger" @click="deleteBook(b)">{{ t('admin.btn.delete') }}</button>
@@ -667,6 +686,8 @@
             <option value="delete_book">{{ t('admin.log.delete_book') }}</option>
             <option value="review_book">{{ t('admin.log.review_book') }}</option>
             <option value="unreview_book">{{ t('admin.log.unreview_book') }}</option>
+            <option value="merge_books">{{ t('admin.log.merge_books') }}</option>
+            <option value="split_book">{{ t('admin.log.split_book') }}</option>
             <option value="accept_swap">{{ t('admin.log.accept_swap') }}</option>
             <option value="decline_swap">{{ t('admin.log.decline_swap') }}</option>
             <option value="delete_swap">{{ t('admin.log.delete_swap') }}</option>
@@ -857,6 +878,8 @@ export default {
 
   data() {
     return {
+      // grāmata, kuru apvieno - gaida, kad izvēlas otru
+      mergeSource: null,
       gate: 'checking',
       pwdModal: false,
       makeAdminUser: null,
@@ -1257,6 +1280,38 @@ export default {
       }
     },
 
+    async mergeInto(b) {
+      const a = this.mergeSource
+      if (!confirm(this.t('admin.merge.confirm').replace('{a}', a.title).replace('{b}', b.title))) return
+      try {
+        await axios.post('/api/admin/books/merge', { book_id: a.id, into_id: b.id })
+        this.mergeSource = null
+        await this.reloadBooks()
+      } catch (err) {
+        showToast(err.response?.data?.message || this.t('dash.genericError'), 'error')
+      }
+    },
+
+    // atdalīt var tikai nosaukumu, kas pievienots grupai, nevis to, pēc kura grupa nosaukta
+    canSplit(b) {
+      return b.other_titles?.length && b.work_key !== (b.title + '|' + b.author).toLowerCase()
+    },
+
+    async splitBook(b) {
+      if (!confirm(this.t('admin.merge.splitConfirm').replace('{title}', b.title))) return
+      try {
+        await axios.patch(`/api/admin/books/${b.id}/split`)
+        await this.reloadBooks()
+      } catch (err) {
+        showToast(err.response?.data?.message || this.t('dash.genericError'), 'error')
+      }
+    },
+
+    async reloadBooks() {
+      this.loaded.books = false
+      await this.loadTab('books')
+    },
+
     async deleteBook(b) {
       const reason = prompt(this.t('admin.prompt.deleteReason').replace('{title}', b.title))
       if (reason === null) return
@@ -1642,6 +1697,8 @@ export default {
 .book-cover-lg { width: 56px; height: 80px; }
 .book-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .book-chip { font-size: .72rem; padding: 1px 8px; border-radius: 999px; background: rgba(0, 0, 0, .06); }
+.book-same { margin: 6px 0 0; font-size: .8rem; color: var(--muted); }
+.merge-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border: 1px dashed var(--border); border-radius: 10px; font-size: .9rem; }
 .book-desc {
   margin-top: 6px !important;
   font-size: .82rem;

@@ -7,7 +7,6 @@ use App\Models\Book;
 use App\Models\User;
 use App\Models\Wishlist;
 use App\Notifications\WishlistMatch;
-use Illuminate\Support\Facades\DB;
 
 // kad pievieno jaunu grāmatu - paziņo tiem, kam tā ir vēlmju sarakstā
 class WishlistMatcher
@@ -15,14 +14,8 @@ class WishlistMatcher
     // e-pastu par vienu un to pašu grāmatu ne biežāk kā reizi dienā
     public const MAIL_EVERY_HOURS = 24;
 
-    // atslēga grāmatai - nosaukums|autors mazajiem burtiem
-    public static function key(string $title, string $author): string
-    {
-        return mb_strtolower($title) . '|' . mb_strtolower($author);
-    }
-
     // kas meklē šīs grāmatas (My Library "♥ 3 meklē")
-    // atgriež [atslēga => ['count' => 3, 'users' => [{id, name}]]]
+    // atgriež [work_key => ['count' => 3, 'users' => [{id, name}]]]
     // users tikai tie, kas atļāvuši rādīt savu sarakstu, pārējos tikai saskaita
     public static function wantedBy(User $owner, $books): array
     {
@@ -30,12 +23,11 @@ class WishlistMatcher
             return [];
         }
 
-        $keys = $books->map(fn($b) => self::key($b->title, $b->author))->unique();
-        $titles = $books->map(fn($b) => mb_strtolower($b->title))->unique()->values()->all();
+        $keys = $books->pluck('work_key')->unique()->values()->all();
         $blocked = $owner->blockedUserIds();
 
         $wishes = Wishlist::with('user:id,name,show_wishlist')
-            ->whereIn(DB::raw('lower(title)'), $titles)
+            ->whereIn('work_key', $keys)
             ->where('user_id', '!=', $owner->id)
             ->whereNotIn('user_id', $blocked)
             ->whereHas('user', fn($q) => $q->where('is_blocked', false)->whereNull('deleted_at'))
@@ -44,10 +36,7 @@ class WishlistMatcher
 
         $out = [];
         foreach ($wishes as $wish) {
-            $key = self::key($wish->title, $wish->author);
-            if (!$keys->contains($key)) {
-                continue;
-            }
+            $key = $wish->work_key;
             $out[$key] ??= ['count' => 0, 'users' => []];
             $out[$key]['count']++;
             if ($wish->user->show_wishlist) {
@@ -71,8 +60,7 @@ class WishlistMatcher
             ->merge(Block::where('blocked_id', $book->user_id)->pluck('blocker_id'));
 
         $wishes = Wishlist::with('user')
-            ->whereRaw('lower(title) = ?', [mb_strtolower($book->title)])
-            ->whereRaw('lower(author) = ?', [mb_strtolower($book->author)])
+            ->where('work_key', $book->work_key)
             ->where('user_id', '!=', $book->user_id)
             ->whereNotIn('user_id', $blocked)
             ->whereHas('user', fn($q) => $q->where('is_blocked', false)->whereNull('deleted_at'))

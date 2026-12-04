@@ -144,6 +144,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/admin/books/{book}', [AdminController::class, 'deleteBook']);
         Route::patch('/admin/books/{book}/review', [AdminController::class, 'reviewBook']);
         Route::patch('/admin/books/{book}/unreview', [AdminController::class, 'unreviewBook']);
+        Route::post('/admin/books/merge', [AdminController::class, 'mergeBooks']);
+        Route::patch('/admin/books/{book}/split', [AdminController::class, 'splitBook']);
         Route::patch('/admin/swaps/{swap}/accept', [AdminController::class, 'acceptSwap']);
         Route::patch('/admin/swaps/{swap}/decline', [AdminController::class, 'declineSwap']);
         Route::delete('/admin/swaps/{swap}', [AdminController::class, 'deleteSwap']);
