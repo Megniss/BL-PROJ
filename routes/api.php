@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AdminAuthController;
+use App\Http\Controllers\AdminAlertController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ComplaintController;
 use App\Http\Controllers\DigestController;
@@ -145,6 +146,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/admin/books/{book}/review', [AdminController::class, 'reviewBook']);
         Route::patch('/admin/books/{book}/unreview', [AdminController::class, 'unreviewBook']);
         Route::post('/admin/books/merge', [AdminController::class, 'mergeBooks']);
+        Route::get('/admin/alerts', [AdminAlertController::class, 'index']);
+        Route::get('/admin/alerts/count', [AdminAlertController::class, 'count']);
+        Route::patch('/admin/alerts/{alert}/resolve', [AdminAlertController::class, 'resolve']);
+        Route::patch('/admin/alerts/{alert}/dismiss', [AdminAlertController::class, 'dismiss']);
+        Route::patch('/admin/alerts/{alert}/reopen', [AdminAlertController::class, 'reopen']);
         Route::put('/admin/books/{book}', [AdminController::class, 'updateBook']);
         Route::patch('/admin/books/{book}/split', [AdminController::class, 'splitBook']);
         Route::patch('/admin/swaps/{swap}/accept', [AdminController::class, 'acceptSwap']);

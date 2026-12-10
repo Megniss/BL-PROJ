@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Rating;
 use App\Models\SwapRequest;
+use App\Support\AdminAlerts;
 use Illuminate\Http\Request;
 
 class RatingController extends Controller
@@ -48,6 +49,7 @@ class RatingController extends Controller
             'stars' => $validated['stars'],
             'review' => $validated['review'] ?? null,
         ]);
+        AdminAlerts::checkRating($rating);
 
         return response()->json($rating, 201);
     }

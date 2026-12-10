@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Notifications\LoginLocked;
+use App\Support\AdminAlerts;
 use App\Support\TwoFactor;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -64,6 +65,7 @@ class AuthController extends Controller
             // ja tieši šis mēģinājums izsmelj atļautos - sūta e-pastu
             if ($user && RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
                 $user->notify(new LoginLocked(self::LOCKOUT_SECONDS / 60));
+                AdminAlerts::loginLocked($user);
             }
 
             throw ValidationException::withMessages([

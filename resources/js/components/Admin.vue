@@ -39,6 +39,7 @@
           @click="setTab(tab.key)">
           {{ t(tab.label) }}
           <span v-if="tab.key === 'support' && supportUnread > 0" class="admin-tab-badge">{{ supportUnread }}</span>
+          <span v-if="tab.key === 'alerts' && alertCount > 0" class="admin-tab-badge" data-testid="alert-badge">{{ alertCount }}</span>
         </button>
       </div>
       <!-- rindu skaits tikai sarakstu tabiem (valodām, kartei un atbalstam nav vajadzīgs) -->
@@ -61,6 +62,8 @@
     </div>
 
     <Support v-if="activeTab === 'support'" ref="support" admin @read="fetchSupportUnread" />
+
+    <AdminAlerts v-if="activeTab === 'alerts'" @count="alertCount = $event" @goto="gotoFromAlert" />
 
     <!-- lietotāji kartē -->
     <div v-if="activeTab === 'map' && !loading[activeTab]" class="admin-card">
@@ -884,6 +887,7 @@ import AdminPasswordForm from './AdminPasswordForm.vue'
 import LocationPicker from './LocationPicker.vue'
 import AdminUsersMap from './AdminUsersMap.vue'
 import AdminStats from './AdminStats.vue'
+import AdminAlerts from './AdminAlerts.vue'
 import langMixin from '../langMixin.js'
 
 const DEFAULT_FILTERS = {
@@ -938,7 +942,7 @@ function sortList(list, value) {
 
 export default {
   name: 'AdminPanel',
-  components: { AppNavbar, AppFooter, Pagination, Support, AdminUnlock, AdminPasswordForm, LocationPicker, AdminUsersMap, AdminStats },
+  components: { AppNavbar, AppFooter, Pagination, Support, AdminUnlock, AdminPasswordForm, LocationPicker, AdminUsersMap, AdminStats, AdminAlerts },
   mixins: [langMixin],
 
   data() {
@@ -976,8 +980,10 @@ export default {
       loading: {},
       activeTab: this.$route?.params?.tab || 'users',
       supportUnread: 0,
+      alertCount: 0,
       supportTimer: null,
       tabs: [
+        { key: 'alerts', label: 'admin.alerts' },
         { key: 'users', label: 'admin.users' },
         { key: 'books', label: 'admin.books' },
         { key: 'swaps', label: 'admin.swaps' },
@@ -1164,6 +1170,22 @@ export default {
       } catch { /* klusums */ }
     },
 
+    // cik ziņojumu jāpārbauda (cilnes skaitlis)
+    async fetchAlertCount() {
+      try {
+        const { data } = await axios.get('/api/admin/alerts/count')
+        this.alertCount = data.count
+      } catch { /* klusums */ }
+    },
+
+    // no ziņojuma uz attiecīgo cilni - ar meklēšanu un svaigiem datiem (varēja apvienot grāmatas)
+    gotoFromAlert({ tab, search }) {
+      this.filters[tab].search = search || ''
+      this.pages[tab] = 1
+      this.loaded[tab] = false
+      this.setTab(tab)
+    },
+
     // telefonā rindā redzams tikai galvenais, pārējais pēc "Skatīt vairāk"
     isOpen(tab, id) {
       return !!this.openRows[tab + id]
@@ -1212,8 +1234,12 @@ export default {
 
       // pārbauda jaunus pieteikumus uzreiz un tad reizi 30 sekundēs
       this.fetchSupportUnread()
+      this.fetchAlertCount()
       clearInterval(this.supportTimer)
-      this.supportTimer = setInterval(this.fetchSupportUnread, 30000)
+      this.supportTimer = setInterval(() => {
+        this.fetchSupportUnread()
+        this.fetchAlertCount()
+      }, 30000)
 
       await this.loadTab(this.activeTab)
     },

@@ -224,6 +224,18 @@ Pieprasījuma solis ir laukā `stage`: `answer` (īpašnieks pieņem/noraida), `
 - Pievienot jaunas valodas, rediģēt nosaukumu un karogu, deaktivizēt/aktivizēt (angļu valodu noņemt nevar)
 - Rediģēt jebkuru tulkojuma atslēgu no admin paneļa (labojumi glabājas datubāzē)
 
+**Ziņojumi** (`AdminAlertController`, `App\Support\AdminAlerts`):
+- Cilne ar lietām, kas jāpārbauda vai jāsalabo. Pie cilnes sarkans skaitlis (atjaunojas ik 30 s), e-pasti netiek sūtīti
+- Veidi:
+  - 📚 **Iespējami dublikāti** - vienāds nosaukums, bet dažādas grupas (piem. autors "JkRowling" un "J.K.Rowling"). Ziņojumā redzamas visas versijas, poga "Apvienot visas šeit"
+  - ⏳ **Iestrēgušas apmaiņas** - pieprasījums gaida ilgāk par 7 dienām. Var uzreiz pieņemt vai noraidīt
+  - 🔒 **Drošība** - konts bloķēts pēc 5 nepareizām parolēm, nepareiza admin parole (skaitlis ×N rāda, cik reizes)
+  - 🚫 **Aizdomīgi lietotāji** - bloķējuši 3+ lietotāji, 2+ vērtējumi ar 1★ par atdotajām grāmatām, 10+ grāmatas stundas laikā
+- Viena lieta = viens ziņojums (`admin_alerts.key`), atkārtojoties palielinās skaitlis, nevis krājas jauni
+- Pogas: "Skatīt grāmatās / apmaiņās / lietotāju" (atver cilni ar meklēšanu), **Atrisināts**, **Ignorēt** (par šo lietu vairs neziņo)
+- Atrisinātais atkārtojoties atveras no jauna. Dublikāti un apmaiņas atrisinās paši, kad problēmas vairs nav (sadaļā "Slēgtie" redzams "atrisinājās pats")
+- Pogā "Slēgtie" - pēdējie 100 atrisinātie un ignorētie ar to, kurš un kad slēdza, var atvērt atkal
+
 **Audita žurnāls:**
 - Katrs admin lēmums tiek ierakstīts `admin_logs` tabulā (arī grāmatu labošana, apvienošana un atdalīšana), arī neveiksmīgi admin paroles mēģinājumi
 - Redzams: admins, darbība, mērķis, iemesls, laiks
@@ -358,6 +370,7 @@ blocks                  - bloķēto lietotāju saraksts
 complaints              - atbalsta biļetes (category)
 complaint_messages      - ziņas biļešu iekšienē
 admin_logs              - admina darbību audita pieraksts
+admin_alerts            - ziņojumi adminam (type, key, data, count, status: open/resolved/dismissed)
 languages               - valodu reģistrs (sākumā en, lv)
 translation_overrides   - admin rediģējami tulkojumi datubāzē
 two_factor_challenges   - nosūtītie 2FA kodi (glabāti kā hash)
@@ -419,20 +432,20 @@ Lietotne ir instalējama kā progresīvā tīmekļa lietotne (PWA):
 ## Projekta struktūra
 
 ```
-app/Http/Controllers/   ← 18 API kontrolieri (ieskaitot AdminController, WishlistController, EmailChangeController, TwoFactorController)
+app/Http/Controllers/   ← 19 API kontrolieri (ieskaitot AdminController, AdminAlertController, WishlistController, EmailChangeController, TwoFactorController)
 app/Http/Middleware/    ← AdminMiddleware, SecurityHeaders
-app/Models/             ← 13 modeļi (User, Book, SwapRequest, Wishlist, Message, Rating, Block, Complaint, ComplaintMessage, AdminLog, Language, TranslationOverride, EmailSubscription)
+app/Models/             ← 14 modeļi (User, Book, SwapRequest, Wishlist, Message, Rating, Block, Complaint, ComplaintMessage, AdminLog, AdminAlert, Language, TranslationOverride, EmailSubscription)
 app/Notifications/      ← 14 paziņojumi (sk. sadaļu 15)
 app/Mail/               ← DigestEmail (grāmatu e-pasti, viens veids = viens e-pasts), SplitTransport (īsti e-pasti dažām adresēm)
 app/Console/Commands/   ← bookloop:emails, bookloop:load-test, db:seed-export, books:link-catalog
 routes/console.php      ← admin:password, auth:logout-all
 app/Support/            ← TwoFactor (2FA), Distance (attālums), Chat (čats), Digest (e-pastu dati), Md (markdown escape),
                           PasswordCheck, ServerBoot, WishlistMatcher, LatvianCities,
-                          WorkKey (grāmatu grupas), OpenLibrary (katalogs)
+                          WorkKey (grāmatu grupas), OpenLibrary (katalogs), AdminAlerts (ziņojumi adminam)
 resources/views/vendor/mail/ ← e-pastu veidnes un tēma (BookLoop stils)
 resources/views/mail/   ← grāmatu e-pastu saturs (digest.blade.php, kopīgs visiem veidiem)
 resources/js/
-  components/           ← 36 Vue komponentes (ieskaitot Admin.vue, AdminStats.vue, Wishlist.vue, BooksMap.vue, Messages.vue)
+  components/           ← 37 Vue komponentes (ieskaitot Admin.vue, AdminStats.vue, AdminAlerts.vue, Wishlist.vue, BooksMap.vue, Messages.vue)
   router/router.js      ← Vue Router (ar admin maršrutu un sardzi)
   translations.js       ← visi UI teksti LV/EN (~800 atslēgas katrai valodai)
   authStore.js / langStore.js / themeStore.js

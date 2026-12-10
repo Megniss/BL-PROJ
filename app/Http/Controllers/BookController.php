@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Book;
 use App\Models\User;
+use App\Support\AdminAlerts;
 use App\Support\Distance;
 use App\Support\OpenLibrary;
 use App\Support\WishlistMatcher;
@@ -342,6 +343,9 @@ class BookController extends Controller
         $request->user()->wishlist()->where('work_key', $book->work_key)->delete();
         WishlistMatcher::bookAdded($book->fresh());
 
+        AdminAlerts::checkTitle($book->title);
+        AdminAlerts::checkSpam($request->user());
+
         return response()->json($book, 201);
     }
 
@@ -380,8 +384,14 @@ class BookController extends Controller
         $key = $this->resolveKey($request, $data, $book);
         $this->ensureNotOwned($request->user(), $key, $book);
 
+        $oldTitle = $book->title;
         $book->update([...$data, 'work_key' => $key]);
         WorkKey::adopt($key, $book->title, $book->author);
+
+        AdminAlerts::checkTitle($book->title);
+        if ($oldTitle !== $book->title) {
+            AdminAlerts::checkTitle($oldTitle);
+        }
 
         return response()->json($book);
     }
@@ -433,6 +443,8 @@ class BookController extends Controller
         }
 
         $book->delete();
+        AdminAlerts::checkTitle($book->title);
+
         return response()->json(['message' => 'Book deleted.']);
     }
 

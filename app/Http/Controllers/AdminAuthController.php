@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AdminLog;
+use App\Support\AdminAlerts;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
@@ -57,6 +58,7 @@ class AdminAuthController extends Controller
                 'target_id' => $user->id,
                 'target_name' => $user->name,
             ]);
+            AdminAlerts::adminPasswordFailed($user);
 
             return response()->json([
                 'errors' => ['admin_password' => ['Admin password is incorrect.']],

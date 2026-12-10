@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Support\AdminAlerts;
 use Illuminate\Http\Request;
 
 class BlockController extends Controller
@@ -21,6 +22,7 @@ class BlockController extends Controller
         }
 
         $request->user()->blocking()->firstOrCreate(['blocked_id' => $user->id]);
+        AdminAlerts::checkBlocked($user);
 
         return response()->json(['blocked' => true]);
     }

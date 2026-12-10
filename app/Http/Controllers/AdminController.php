@@ -13,6 +13,7 @@ use App\Notifications\BookEditedByAdmin;
 use App\Notifications\BookUnderReview;
 use App\Notifications\SwapAccepted;
 use App\Notifications\SwapDeclined;
+use App\Support\AdminAlerts;
 use App\Support\LatvianCities;
 use App\Support\WorkKey;
 use Illuminate\Http\Request;
@@ -184,6 +185,7 @@ class AdminController extends Controller
         $author = $book->author;
 
         $book->delete();
+        AdminAlerts::checkTitle($title);
 
         $this->log($request, 'delete_book', 'book', null, $title, $request->reason);
 
@@ -249,6 +251,11 @@ class AdminController extends Controller
         $oldTitle = $book->getOriginal('title');
         $book->save();
 
+        AdminAlerts::checkTitle($book->title);
+        if ($oldTitle !== $book->title) {
+            AdminAlerts::checkTitle($oldTitle);
+        }
+
         if ($oldCover) {
             Storage::disk('public')->delete($oldCover);
         }
@@ -296,6 +303,8 @@ class AdminController extends Controller
         });
 
         $this->log($request, 'merge_books', 'book', $into->id, "{$book->title} → {$into->title}");
+        AdminAlerts::checkTitle($book->title);
+        AdminAlerts::checkTitle($into->title);
 
         return response()->json(['work_key' => $to]);
     }
@@ -319,6 +328,7 @@ class AdminController extends Controller
         });
 
         $this->log($request, 'split_book', 'book', $book->id, $book->title);
+        AdminAlerts::checkTitle($book->title);
 
         return response()->json(['work_key' => $plain]);
     }
