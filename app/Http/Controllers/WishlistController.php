@@ -50,8 +50,8 @@ class WishlistController extends Controller
 
         // tāpat kā grāmatām - lieli sākuma burti, bez atstarpēm, lai sakrīt
         $request->merge([
-            'title' => $this->toPascalCase($request->input('title', '')),
-            'author' => $this->toPascalCase($request->input('author', '')),
+            'title' => Book::pascal($request->input('title', '')),
+            'author' => Book::pascal($request->input('author', '')),
         ]);
 
         $data = $request->validate([
@@ -106,10 +106,5 @@ class WishlistController extends Controller
 
         $wishlist->delete();
         return response()->json(['message' => 'Removed from wishlist.']);
-    }
-
-    private function toPascalCase(string $value): string
-    {
-        return str_replace(' ', '', ucwords(mb_strtolower($value)));
     }
 }

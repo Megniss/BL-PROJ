@@ -25,8 +25,11 @@ class WorkKey
     public static function find(string $title, string $author): string
     {
         foreach ([Book::class, Wishlist::class] as $model) {
-            $key = $model::whereRaw('lower(title) = ?', [mb_strtolower($title)])
-                ->whereRaw('lower(author) = ?', [mb_strtolower($author)])
+            // sqlite lower() maina tikai a-z, tāpēc arī precīza sakritība (Ēnu...)
+            $key = $model::where(fn($q) => $q
+                    ->where(fn($w) => $w->where('title', $title)->where('author', $author))
+                    ->orWhere(fn($w) => $w->whereRaw('lower(title) = ?', [mb_strtolower($title)])
+                        ->whereRaw('lower(author) = ?', [mb_strtolower($author)])))
                 ->whereNotNull('work_key')
                 ->selectRaw('work_key, count(*) as cnt')
                 ->groupBy('work_key')

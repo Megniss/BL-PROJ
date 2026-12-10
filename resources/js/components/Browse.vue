@@ -328,6 +328,7 @@
 
 <script>
 import axios from 'axios'
+import { GENRES } from '../bookOptions.js'
 import langMixin from '../langMixin.js'
 import { authStore } from '../authStore.js'
 import { coverColor } from '../coverColor.js'
@@ -422,10 +423,7 @@ export default {
       return list
     },
     genreOptions() {
-      return ['Romāns','Dzeja','Zinātne','Vēsture','Klasika','Bērnu grāmatas',
-        'Fantāzija','Detektīvs','Trillenis','Romantika','Piedzīvojumi',
-        'Biogrāfija','Pašpalīdzība','Filozofija','Cits']
-        .map(v => ({ value: v, label: this.t('genre.' + v) }))
+      return GENRES.map(v => ({ value: v, label: this.t('genre.' + v) }))
     },
     filteredGenres() {
       let opts = this.genreOptions.filter(g => !this.genreFilters.includes(g.value))

@@ -166,4 +166,20 @@ class BookTest extends TestCase
         $response->assertOk();
         $this->assertCount(1, $response->json('data'));
     }
+
+    // saglabājot otrreiz, jaukto burtu vārdi nesabojājas (JkRowling nevis Jkrowling)
+    public function test_saving_again_keeps_letter_case(): void
+    {
+        $user = User::factory()->create();
+        $book = Book::factory()->create(['user_id' => $user->id, 'title' => 'HarryPotter', 'author' => 'JkRowling']);
+
+        $this->actingAs($user)->putJson("/api/books/{$book->id}", [
+            'title' => 'HarryPotter', 'author' => 'JkRowling', 'genre' => 'Klasika',
+            'language' => 'English', 'condition' => 'Good',
+        ])->assertOk();
+
+        $this->assertSame('JkRowling', $book->fresh()->author);
+        $this->assertSame('HarryPotter', Book::pascal('harry potter'));
+        $this->assertSame('ĒnuGrāmata', Book::pascal('ēnu grāmata'));
+    }
 }

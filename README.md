@@ -25,6 +25,7 @@ Rezultātā sanāca pilnvērtīga platforma ar lietotāju kontiem, grāmatu kata
 | **Būvēšana** | Vite |
 | **PWA** | Web App Manifest + Service Worker |
 | **E-pasts** | Mailtrap (HTTP API sandbox) |
+| **Grāmatu katalogs** | Open Library (ārējs API, bez atslēgas) |
 | **Rindas** | Laravel Queue |
 | **Testi** | PHPUnit + Playwright |
 
@@ -56,18 +57,19 @@ Laravel apstrādā REST API loģiku, Vue veido lietotāja saskarni un komunicē 
 - Pievienot, rediģēt, dzēst grāmatas. Grāmatu, kas ir gaidošā apmaiņā, dzēst nevar. Grāmatu, kas ir apmaiņā vai admina pārbaudē, arī rediģēt nevar (lai nevar nomainīt nosaukumu pēc tam, kad otrs to jau pieprasīja)
 - Pie grāmatas redzams **"♥ N cilvēki to meklē"**, ja tā ir kāda vēlmju sarakstā (sk. 6a)
 - Vāka attēla augšupielāde (vai automātisks krāsu gradients). Bilde pārlūkā tiek samazināta un pārveidota par JPEG, tāpēc pazūd arī GPS dati
-- Ieteikumi rakstot - piedāvā jau esošos nosaukumus un autorus, grāmatu, kas pašam jau ir, izvēlēties nevar
+- Ieteikumi rakstot - vispirms jau esošās grāmatas, zem tām grāmatas no **Open Library** kataloga (ar izdošanas gadu). Grāmatu, kas pašam jau ir, izvēlēties nevar
+- Izvēloties ieteikumu, zem laukiem parādās 🔗 "Tā pati grāmata kā: 1984 - George Orwell ✕". Nosaukumu pēc tam drīkst mainīt (piem. uz latvisko), grāmata paliek tajā pašā kartītē. Ar ✕ sasaisti noņem (sk. 4b)
 - 15 žanri, 3 valodas (latviešu, angļu, krievu), 4 fiziskā stāvokļa līmeņi
 - Statusi: Pieejama → Aizturēta (gaida apmaiņu) → pēc apmaiņas atkal Pieejama jaunajam īpašniekam. Admins var atzīmēt grāmatu "Pārskatīšanā"
-- **Validācija:** nosaukumam vismaz 2 simboli un jāsatur vismaz viens burts; autoram tikai burti, atstarpes, defises, apostrofi un punkti
-- **Auto-formatēšana:** nosaukumam un autoram katrs vārds ar lielo burtu un atstarpes tiek izņemtas (piem. "harry potter" → "HarryPotter"), lai vienādas grāmatas sakristu
-- Vienam lietotājam nevar būt divas grāmatas ar vienādu nosaukumu un autoru
+- **Validācija:** nosaukumam vismaz 2 simboli un jāsatur vismaz viens burts vai cipars (lai der "1984"); autoram tikai burti, atstarpes, defises, apostrofi un punkti
+- **Auto-formatēšana:** nosaukumam un autoram katrs vārds ar lielo burtu un atstarpes tiek izņemtas (piem. "harry potter" → "HarryPotter"), lai vienādas grāmatas sakristu. Vārdi ar jauktiem burtiem paliek kā ir ("JkRowling", "McDonald"), lai, saglabājot otrreiz, tie nesabojātos (`Book::pascal`)
+- Vienam lietotājam nevar būt divas vienādas grāmatas - arī ar citu nosaukumu, ja tās ir vienā grupā (piem. "1984" un "Nineteen Eighty-Four")
 
 ### 4. Grāmatu pārlūkošana
 - Pieejama arī nereģistrētiem lietotājiem
-- Vienāda grāmata (nosaukums + autors) pie vairākiem lietotājiem ir viena kartīte ar eksemplāru skaitu. Atverot to, redzami visi īpašnieki un vērtējumi kopā
+- Vienāda grāmata pie vairākiem lietotājiem ir viena kartīte ar eksemplāru skaitu (grupē pēc `work_key`, sk. 4b). Atverot to, redzami visi īpašnieki un vērtējumi kopā
 - Redzamas tikai pieejamās grāmatas, bez savām un bez tām, kas pašam jau ir
-- Meklēšana pēc nosaukuma, autora vai žanra
+- Meklēšana pēc nosaukuma, autora vai žanra. Ja atbilst kaut viens eksemplārs, parādās visa grupa (meklējot "1984", atrod arī "Nineteen Eighty-Four")
 - Filtri pēc vairākiem žanriem un vairākām valodām vienlaicīgi, filtru tagi un poga visu notīrīšanai
 - Kārtošana: nosaukums vai autors (A-Z / Z-A), jaunākās, populārākās, labāk novērtētās, tuvākās
 - Filtrs pēc attāluma (ja lietotājam ir norādīta atrašanās vieta)
@@ -80,6 +82,22 @@ Laravel apstrādā REST API loģiku, Vue veido lietotāja saskarni un komunicē 
 - Atsevišķa cilne pārlūkošanas lapā
 - Meklēšana pēc lietotāja vārda, kārtošana pēc tuvuma un filtrs pēc attāluma
 - Redzams pieejamo grāmatu skaits un dažu grāmatu priekšskatījums, klikšķis atver profilu
+
+### 4b. Vienādas grāmatas ar dažādiem nosaukumiem
+Viena un tā pati grāmata var būt ierakstīta dažādi ("1984", "Nineteen Eighty-Four", latviskais tulkojums). Lai tās būtu vienā kartītē, katrai grāmatai un vēlmju saraksta ierakstam ir **`work_key`** (grupas atslēga, `App\Support\WorkKey`):
+- parasti `nosaukums|autors` mazajiem burtiem (piem. `harrypotter|jkrowling`)
+- `ol:OL1168083W` - grāmata sasaistīta ar Open Library darbu. Open Library vienam darbam pieskaita visus izdevumus un tulkojumus, tāpēc "1984" un "Nineteen Eighty-Four" ir viens ID
+- pēc tās grupē kartītes, eksemplārus, vērtējumus, apmaiņu skaitu, vēlmju sarakstu, karti, ieteikumus un grāmatu e-pastus
+
+Kā grāmata nonāk grupā:
+1. Izvēlas ieteikumu pievienojot (sk. 3) - saņem tā atslēgu. Kad kāds sasaista ar katalogu, pārējās grāmatas ar to pašu nosaukumu + autoru automātiski pāriet tajā pašā grupā
+2. Ieraksta ar roku nosaukumu, kas kādam jau ir - saņem viņa atslēgu (arī ja tā grupa ir apvienota)
+3. Admins apvieno ar roku (sk. 12)
+4. Komanda `php artisan books:link-catalog` esošajām grāmatām meklē Open Library darbu. Sasaista tikai, ja nosaukums un autors sakrīt (bez atstarpēm, pieturzīmēm, garumzīmēm), pārējās parāda sarakstā. `--dry-run` tikai parāda, neko nemaina
+
+- Sasaistītai grāmatai, izlabojot nosaukumu, atslēga paliek. Nesasaistītai mainās līdzi nosaukumam
+- Open Library pieprasījumi iet caur serveri (`App\Support\OpenLibrary`), 3 s taimauts, rezultāti kešoti uz dienu. Ja katalogs nestrādā, ieteikumi ir tikai no mūsu grāmatām
+- No formas var atsūtīt tikai `ol:OL…W` atslēgu vai jau esošu, izdomātu nevar
 
 ### 5. Atrašanās vieta un karte
 - Iestatījumos lietotājs var atzīmēt savu aptuveno vietu kartē, tā tiek noapaļota līdz ~1 km (precīza adrese netiek glabāta)
@@ -111,10 +129,11 @@ Pieprasījuma solis ir laukā `stage`: `answer` (īpašnieks pieņem/noraida), `
 
 ### 6a. Vēlmju saraksts
 - Atsevišķa lapa `/wishlist` (izvēlnē "Wishlist") ar divām cilnēm:
-  - **Ko es meklēju** - pievieno nosaukumu + autoru (ar ieteikumiem), filtri "Visas / Pieejamas / Gaida", pie katras redzams, cik eksemplāru šobrīd var pieprasīt, un poga "Skatīt"
+  - **Ko es meklēju** - pievieno nosaukumu + autoru (ar ieteikumiem, arī no Open Library), filtri "Visas / Pieejamas / Gaida", pie katras redzams, cik eksemplāru šobrīd var pieprasīt, un poga "Skatīt"
   - **Ko citi meklē no manis** - manas grāmatas, kuras ir kāda vēlmju sarakstā, ar meklētāju vārdiem un pogu "⇄ Piedāvāt"
 - Pievienot var arī grāmatas logā pārlūkošanā (♡ / ♥ poga)
 - Ja grāmatas vēl nav nevienam, parādās logs, ka tā pievienota sarakstam un paziņos, kad kāds to pievienos
+- Saraksts sakrīt pēc `work_key` (sk. 4b) - kas meklē "1984", saņem ziņu arī par "Nineteen Eighty-Four", ja tās ir vienā grupā
 - Kad kāds pievieno grāmatu no saraksta, meklētājs saņem paziņojumu `WishlistMatch` (e-pasts ne biežāk kā reizi 24 h par vienu grāmatu, bez bloķētajiem lietotājiem)
 - Ja grāmata nonāk pie paša (pievieno vai dabū apmaiņā), tā pati pazūd no saraksta. Savu grāmatu pievienot nevar, maksimums 50 grāmatas
 - Vēlmju saraksts redzams arī **publiskajā profilā**. Ja skatītājam tāda grāmata ir, ir poga "⇄ Piedāvāt manu", kas atver apmaiņas logu. To var izslēgt iestatījumos (privātums), tad citi redz tikai skaitu "+ N ar privātu sarakstu"
@@ -175,7 +194,10 @@ Pieprasījuma solis ir laukā `stage`: `answer` (īpašnieks pieņem/noraida), `
 **Grāmatas:**
 - Redzamas visas grāmatas ar statusu un īpašnieku
 - Atzīmēt grāmatu pārskatīšanai (ar iemeslu) un noņemt atzīmi
+- **Rediģēt** jebkuru grāmatu: nosaukums, autors, žanrs, valoda, stāvoklis, apraksts un vāka noņemšana. Tie paši validācijas noteikumi kā lietotājam, iemesls obligāts. Īpašnieks saņem paziņojumu (`BookEditedByAdmin`) ar to, kas mainīts un kāpēc. Statusu mainīt nevar - to vada apmaiņas. Sasaistītai grāmatai grupa paliek, īpašniekam nevar sanākt divas vienādas grāmatas
 - Dzēst jebkuru grāmatu (ar iemeslu, īpašnieks saņem paziņojumu)
+- **Apvienot** vienu un to pašu grāmatu ar dažādiem nosaukumiem: pie vienas spiež "Apvienot", pie otras "Apvienot šeit". Visi eksemplāri un vēlmju saraksti nonāk vienā kartītē. Ja viena ir sasaistīta ar Open Library, paliek tās atslēga
+- Pie apvienotām redzams 🔗 "Tā pati grāmata kā: …" un "Open Library" zīmīte. **Atdalīt** atgriež pievienoto nosaukumu (visus tā eksemplārus) atpakaļ savā kartītē
 
 **Statistika:**
 - Kopsummas: lietotāji (+ jaunie šonedēļ), grāmatas, pabeigtās un gaidošās apmaiņas, vidējais vērtējums
@@ -203,7 +225,7 @@ Pieprasījuma solis ir laukā `stage`: `answer` (īpašnieks pieņem/noraida), `
 - Rediģēt jebkuru tulkojuma atslēgu no admin paneļa (labojumi glabājas datubāzē)
 
 **Audita žurnāls:**
-- Katrs admin lēmums tiek ierakstīts `admin_logs` tabulā, arī neveiksmīgi admin paroles mēģinājumi
+- Katrs admin lēmums tiek ierakstīts `admin_logs` tabulā (arī grāmatu labošana, apvienošana un atdalīšana), arī neveiksmīgi admin paroles mēģinājumi
 - Redzams: admins, darbība, mērķis, iemesls, laiks
 
 Pilns LV/EN tulkojums, tumšā režīma atbalsts.
@@ -233,6 +255,7 @@ Pilns LV/EN tulkojums, tumšā režīma atbalsts.
   - `NewMessage` - jauns ziņojums čatā, sūta tikai vienreiz, kamēr iepriekšējā ziņa nav izlasīta (paziņojums + e-pasts)
   - `BookUnderReview` - admins atzīmēja grāmatu pārskatīšanai (paziņojums + e-pasts)
   - `BookDeletedByAdmin` - admins dzēsa grāmatu, ar iemeslu (paziņojums + e-pasts)
+  - `BookEditedByAdmin` - admins izlaboja grāmatu, ar mainītajiem laukiem un iemeslu (paziņojums + e-pasts)
   - `SwapUnavailable` - otrs lietotājs izdzēsa kontu, apmaiņa vairs nav iespējama (tikai paziņojums)
   - `SupportReply` - admins atbildēja atbalsta čatā (tikai paziņojums, viens kamēr nav izlasīts)
   - `LoginLocked` - 5 neveiksmīgi pieteikšanās mēģinājumi, konts bloķēts 15 min (tikai e-pasts)
@@ -325,9 +348,9 @@ php artisan schedule:work                                # palaiž scheduler lok
 ```
 users                   - lietotāju konti (is_admin, is_blocked, admin_password, atrašanās vieta, 2FA, email_prompted, pending_email, show_wishlist)
 email_subscriptions     - kurus e-pastus lietotājs ieslēdzis (type: nearby/popular/authors/rated, sent_at)
-books                   - grāmatu katalogs
+books                   - grāmatu katalogs (work_key - grupa, sk. 4b)
 swap_requests           - apmaiņas pieprasījumi (open_offer, closed_by, closed_at)
-wishlists               - vēlmju saraksts (title, author, notified_at)
+wishlists               - vēlmju saraksts (title, author, work_key, notified_at)
 messages                - ziņojumi starp lietotājiem (arī bildes)
 notifications           - sistēmas paziņojumi
 ratings                 - grāmatu vērtējumi pēc apmaiņas
@@ -399,11 +422,13 @@ Lietotne ir instalējama kā progresīvā tīmekļa lietotne (PWA):
 app/Http/Controllers/   ← 18 API kontrolieri (ieskaitot AdminController, WishlistController, EmailChangeController, TwoFactorController)
 app/Http/Middleware/    ← AdminMiddleware, SecurityHeaders
 app/Models/             ← 13 modeļi (User, Book, SwapRequest, Wishlist, Message, Rating, Block, Complaint, ComplaintMessage, AdminLog, Language, TranslationOverride, EmailSubscription)
-app/Notifications/      ← 13 paziņojumi (sk. sadaļu 15)
-app/Mail/               ← DigestEmail (grāmatu e-pasti, viens veids = viens e-pasts)
-app/Console/Commands/   ← bookloop:emails, bookloop:load-test, db:seed-export
+app/Notifications/      ← 14 paziņojumi (sk. sadaļu 15)
+app/Mail/               ← DigestEmail (grāmatu e-pasti, viens veids = viens e-pasts), SplitTransport (īsti e-pasti dažām adresēm)
+app/Console/Commands/   ← bookloop:emails, bookloop:load-test, db:seed-export, books:link-catalog
+routes/console.php      ← admin:password, auth:logout-all
 app/Support/            ← TwoFactor (2FA), Distance (attālums), Chat (čats), Digest (e-pastu dati), Md (markdown escape),
-                          PasswordCheck, ServerBoot, WishlistMatcher, LatvianCities
+                          PasswordCheck, ServerBoot, WishlistMatcher, LatvianCities,
+                          WorkKey (grāmatu grupas), OpenLibrary (katalogs)
 resources/views/vendor/mail/ ← e-pastu veidnes un tēma (BookLoop stils)
 resources/views/mail/   ← grāmatu e-pastu saturs (digest.blade.php, kopīgs visiem veidiem)
 resources/js/
@@ -463,6 +488,12 @@ docker compose exec app php artisan bookloop:load-test http://localhost
 php artisan admin:password epasts@piemers.lv
 ```
 
+**Sasaistīt esošās grāmatas ar Open Library** (sk. 4b):
+```bash
+php artisan books:link-catalog --dry-run   # tikai parāda
+php artisan books:link-catalog             # sasaista
+```
+
 ### Palaist ar Docker (uz jebkura datora)
 
 Vajag tikai **Docker Desktop** (Windows/Mac) vai **Docker Engine** (Linux) - PHP, Node un Composer nav jāuzstāda.
@@ -504,6 +535,7 @@ docker compose down -v   # apturēt un izdzēst datus (nākamreiz sāks no jauna
 - **Divpakāpju pieteikšanās un kartes ar Leaflet**
 - **Automātiskie testi ar PHPUnit un Playwright**
 - **Docker konteineri**
+- **Ārēja API integrācija (Open Library) un datu apvienošana**
 
 ---
 

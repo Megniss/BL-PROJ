@@ -319,38 +319,18 @@ class BookController extends Controller
         return response()->json($books);
     }
 
-    // pirmie burti lieli, atstarpes ārā
-    private function toPascalCase(string $value): string
-    {
-        return str_replace(' ', '', ucwords(mb_strtolower($value)));
-    }
-
     public function store(Request $request)
     {
         $request->merge([
-            'title' => $this->toPascalCase($request->input('title', '')),
-            'author' => $this->toPascalCase($request->input('author', '')),
+            'title' => Book::pascal($request->input('title', '')),
+            'author' => Book::pascal($request->input('author', '')),
         ]);
 
         $userId = $request->user()->id;
 
-        $data = $request->validate([
-            'title' => ['required', 'string', 'min:2', 'max:255',
-                'regex:/[\p{L}\p{N}]/u',
-                Rule::unique('books')->where(fn($q) => $q->where('user_id', $userId)->where('author', $request->input('author')))],
-            'author' => ['required', 'string', 'min:2', 'max:255',
-                'regex:/^[\p{L}\s\'\-\.]+$/u'],
-            'genre' => ['required', 'string', 'max:100'],
-            'language' => ['required', 'string', 'max:100'],
-            'condition' => ['required', 'in:New,Good,Fair,Worn'],
-            'description' => ['nullable', 'string', 'max:1000'],
-        ], [
-            'title.unique' => 'You already have a book with this title and author in your library.',
-            'title.min' => 'Title must be at least 2 characters.',
-            'title.regex' => 'Title must contain at least one letter or number.',
-            'author.min' => 'Author name must be at least 2 characters.',
-            'author.regex' => 'Author name can only contain letters, spaces, hyphens, apostrophes, and dots.',
-        ]);
+        $rules = Book::rules();
+        $rules['title'][] = Rule::unique('books')->where(fn($q) => $q->where('user_id', $userId)->where('author', $request->input('author')));
+        $data = $request->validate($rules, Book::messages());
 
         $key = $this->resolveKey($request, $data);
         $this->ensureNotOwned($request->user(), $key);
@@ -387,29 +367,15 @@ class BookController extends Controller
         }
 
         $request->merge([
-            'title' => $this->toPascalCase($request->input('title', '')),
-            'author' => $this->toPascalCase($request->input('author', '')),
+            'title' => Book::pascal($request->input('title', '')),
+            'author' => Book::pascal($request->input('author', '')),
         ]);
 
         $userId = $request->user()->id;
 
-        $data = $request->validate([
-            'title' => ['required', 'string', 'min:2', 'max:255',
-                'regex:/[\p{L}\p{N}]/u',
-                Rule::unique('books')->where(fn($q) => $q->where('user_id', $userId)->where('author', $request->input('author')))->ignore($book->id)],
-            'author' => ['required', 'string', 'min:2', 'max:255',
-                'regex:/^[\p{L}\s\'\-\.]+$/u'],
-            'genre' => ['required', 'string', 'max:100'],
-            'language' => ['required', 'string', 'max:100'],
-            'condition' => ['required', 'in:New,Good,Fair,Worn'],
-            'description' => ['nullable', 'string', 'max:1000'],
-        ], [
-            'title.unique' => 'You already have a book with this title and author in your library.',
-            'title.min' => 'Title must be at least 2 characters.',
-            'title.regex' => 'Title must contain at least one letter or number.',
-            'author.min' => 'Author name must be at least 2 characters.',
-            'author.regex' => 'Author name can only contain letters, spaces, hyphens, apostrophes, and dots.',
-        ]);
+        $rules = Book::rules();
+        $rules['title'][] = Rule::unique('books')->where(fn($q) => $q->where('user_id', $userId)->where('author', $request->input('author')))->ignore($book->id);
+        $data = $request->validate($rules, Book::messages());
 
         $key = $this->resolveKey($request, $data, $book);
         $this->ensureNotOwned($request->user(), $key, $book);
@@ -448,12 +414,7 @@ class BookController extends Controller
     // tā pati grāmata ar citu nosaukumu (1984 / Nineteen Eighty-Four) - otrreiz nevar
     private function ensureNotOwned(User $user, string $key, ?Book $except = null): void
     {
-        $owned = $user->books()->where('status', '!=', 'Removed')
-            ->where('work_key', $key)
-            ->when($except, fn($q) => $q->where('id', '!=', $except->id))
-            ->exists();
-
-        if ($owned) {
+        if (Book::ownerHas($user->id, $key, $except?->id)) {
             throw ValidationException::withMessages([
                 'title' => 'You already have a book with this title and author in your library.',
             ]);

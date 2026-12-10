@@ -254,6 +254,7 @@
                 <button v-if="mergeSource && mergeSource.work_key !== b.work_key" class="ab btn btn-sm btn-primary" @click="mergeInto(b)">{{ t('admin.btn.mergeHere') }}</button>
                 <button v-else-if="!mergeSource" class="ab btn btn-sm btn-outline-secondary" @click="mergeSource = b">{{ t('admin.btn.merge') }}</button>
                 <button v-if="canSplit(b)" class="ab btn btn-sm btn-outline-secondary" @click="splitBook(b)">{{ t('admin.btn.split') }}</button>
+                <button class="ab btn btn-sm btn-outline-secondary" @click="openEditBook(b)">{{ t('admin.btn.edit') }}</button>
                 <button v-if="b.status !== 'UnderReview'" class="ab btn btn-sm btn-outline-info" @click="reviewBook(b)">{{ t('admin.btn.review') }}</button>
                 <button v-if="b.status === 'UnderReview'" class="ab btn btn-sm btn-outline-success" @click="unreviewBook(b)">{{ t('admin.btn.unreview') }}</button>
                 <button class="ab btn btn-sm btn-outline-danger" @click="deleteBook(b)">{{ t('admin.btn.delete') }}</button>
@@ -331,6 +332,9 @@
               <td class="ab-col">
                 <button v-if="mergeSource && mergeSource.work_key !== b.work_key" class="ab btn btn-sm btn-primary" @click="mergeInto(b)">{{ t('admin.btn.mergeHere') }}</button>
                 <button v-else-if="!mergeSource" class="ab btn btn-sm btn-outline-secondary" @click="mergeSource = b">{{ t('admin.btn.merge') }}</button>
+              </td>
+              <td class="ab-col">
+                <button class="ab btn btn-sm btn-outline-secondary" @click="openEditBook(b)">{{ t('admin.btn.edit') }}</button>
               </td>
               <td v-if="canSplit(b)" class="ab-col">
                 <button class="ab btn btn-sm btn-outline-secondary" @click="splitBook(b)">{{ t('admin.btn.split') }}</button>
@@ -686,6 +690,7 @@
             <option value="delete_book">{{ t('admin.log.delete_book') }}</option>
             <option value="review_book">{{ t('admin.log.review_book') }}</option>
             <option value="unreview_book">{{ t('admin.log.unreview_book') }}</option>
+            <option value="edit_book">{{ t('admin.log.edit_book') }}</option>
             <option value="merge_books">{{ t('admin.log.merge_books') }}</option>
             <option value="split_book">{{ t('admin.log.split_book') }}</option>
             <option value="accept_swap">{{ t('admin.log.accept_swap') }}</option>
@@ -782,6 +787,65 @@
       </form>
     </div>
 
+    <!-- grāmatas labošana - īpašnieks saņem paziņojumu ar iemeslu -->
+    <div v-if="editBook" class="modal-overlay" @click.self="editBook = null" role="dialog" aria-modal="true" aria-labelledby="edit-book-title">
+      <form class="modal-card" @submit.prevent="saveEditBook">
+        <h2 id="edit-book-title" class="modal-title mb-1">{{ t('admin.edit.title') }}</h2>
+        <p class="modal-desc mb-3">#{{ editBook.id }} · {{ editBook.owner?.name ?? '?' }}</p>
+        <div class="row g-3">
+          <div class="col-6">
+            <label for="ab-title" class="form-label fw-semibold">{{ t('modal.fieldTitle') }}</label>
+            <input id="ab-title" v-model="editForm.title" class="form-control" required />
+          </div>
+          <div class="col-6">
+            <label for="ab-author" class="form-label fw-semibold">{{ t('modal.fieldAuthor') }}</label>
+            <input id="ab-author" v-model="editForm.author" class="form-control" required />
+          </div>
+          <div class="col-6">
+            <label for="ab-genre" class="form-label fw-semibold">{{ t('modal.fieldGenre') }}</label>
+            <select id="ab-genre" v-model="editForm.genre" class="form-select" required>
+              <!-- vecām grāmatām var būt žanrs, kura vairs nav sarakstā -->
+              <option v-if="!GENRES.includes(editForm.genre)" :value="editForm.genre">{{ editForm.genre }}</option>
+              <option v-for="g in GENRES" :key="g" :value="g">{{ t('genre.' + g) }}</option>
+            </select>
+          </div>
+          <div class="col-6">
+            <label for="ab-lang" class="form-label fw-semibold">{{ t('modal.fieldLang') }}</label>
+            <select id="ab-lang" v-model="editForm.language" class="form-select" required>
+              <option v-if="!LANGUAGES.includes(editForm.language)" :value="editForm.language">{{ editForm.language }}</option>
+              <option v-for="l in LANGUAGES" :key="l" :value="l">{{ l }}</option>
+            </select>
+          </div>
+          <div class="col-6">
+            <label for="ab-cond" class="form-label fw-semibold">{{ t('modal.fieldCond') }}</label>
+            <select id="ab-cond" v-model="editForm.condition" class="form-select" required>
+              <option v-for="c in CONDITIONS" :key="c" :value="c">{{ c }}</option>
+            </select>
+          </div>
+          <div v-if="editBook.cover_image" class="col-6 d-flex align-items-end gap-2">
+            <img :src="'/storage/' + editBook.cover_image" :alt="editBook.title" class="edit-cover" :class="{ removed: editForm.remove_cover }" />
+            <label class="form-check-label d-flex align-items-center gap-2">
+              <input v-model="editForm.remove_cover" type="checkbox" class="form-check-input mt-0" />
+              {{ t('admin.edit.removeCover') }}
+            </label>
+          </div>
+          <div class="col-12">
+            <label for="ab-desc" class="form-label fw-semibold">{{ t('modal.fieldDesc') }}</label>
+            <textarea id="ab-desc" v-model="editForm.description" class="form-control" rows="3" maxlength="1000"></textarea>
+          </div>
+          <div class="col-12">
+            <label for="ab-reason" class="form-label fw-semibold">{{ t('admin.edit.reason') }}</label>
+            <textarea id="ab-reason" v-model="editForm.reason" class="form-control" rows="2" maxlength="500" required></textarea>
+          </div>
+        </div>
+        <div v-if="editError" class="alert alert-danger py-2 px-3 mt-3 mb-0" role="alert">{{ editError }}</div>
+        <div class="d-flex justify-content-end gap-2 mt-4">
+          <button type="button" class="btn btn-outline-secondary" @click="editBook = null">{{ t('settings.deleteCancel') }}</button>
+          <button type="submit" class="btn btn-primary" :disabled="editSaving || !editForm.reason.trim()">{{ t('modal.save') }}</button>
+        </div>
+      </form>
+    </div>
+
     <!-- lietotāja aptuvenā atrašanās vieta -->
     <div v-if="mapUser" class="modal-overlay" @click.self="mapUser = null">
       <div class="modal-card">
@@ -810,6 +874,7 @@ import { authStore } from '../authStore.js'
 import { invalidateOverrides, setLocale } from '../langStore.js'
 import { translations } from '../translations.js'
 import { showToast } from '../toast.js'
+import { GENRES, LANGUAGES, CONDITIONS } from '../bookOptions.js'
 import AppNavbar from './AppNavbar.vue'
 import AppFooter from './AppFooter.vue'
 import Pagination from './Pagination.vue'
@@ -880,6 +945,12 @@ export default {
     return {
       // grāmata, kuru apvieno - gaida, kad izvēlas otru
       mergeSource: null,
+      // grāmata, kuru admins labo
+      editBook: null,
+      editForm: {},
+      editError: '',
+      editSaving: false,
+      GENRES, LANGUAGES, CONDITIONS,
       gate: 'checking',
       pwdModal: false,
       makeAdminUser: null,
@@ -1277,6 +1348,32 @@ export default {
         b.status = 'Available'
       } catch {
         this.error = this.t('admin.loadError')
+      }
+    },
+
+    openEditBook(b) {
+      this.editBook = b
+      this.editForm = {
+        title: b.title, author: b.author, genre: b.genre, language: b.language,
+        condition: b.condition, description: b.description || '', remove_cover: false, reason: '',
+      }
+      this.editError = ''
+    },
+
+    async saveEditBook() {
+      this.editError = ''
+      this.editSaving = true
+      try {
+        await axios.put(`/api/admin/books/${this.editBook.id}`, this.editForm)
+        this.editBook = null
+        showToast(this.t('admin.edit.saved'))
+        // var mainīties grupa (nosaukums) - ielādē no jauna
+        await this.reloadBooks()
+      } catch (err) {
+        const errors = err.response?.data?.errors
+        this.editError = errors ? Object.values(errors)[0][0] : (err.response?.data?.message || this.t('dash.genericError'))
+      } finally {
+        this.editSaving = false
       }
     },
 
@@ -1698,6 +1795,8 @@ export default {
 .book-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .book-chip { font-size: .72rem; padding: 1px 8px; border-radius: 999px; background: rgba(0, 0, 0, .06); }
 .book-same { margin: 6px 0 0; font-size: .8rem; color: var(--muted); }
+.edit-cover { width: 44px; height: 62px; object-fit: cover; border-radius: 4px; }
+.edit-cover.removed { opacity: .3; }
 .merge-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border: 1px dashed var(--border); border-radius: 10px; font-size: .9rem; }
 .book-desc {
   margin-top: 6px !important;

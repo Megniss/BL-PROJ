@@ -390,6 +390,7 @@ class ProfileController extends Controller
             'SwapChoiceDeclined' => 'swap_choice_declined',
             'BookUnderReview' => 'book_review',
             'BookDeletedByAdmin' => 'book_deleted',
+            'BookEditedByAdmin' => 'book_edited',
             'SupportReply' => 'support_reply',
             'WishlistMatch' => 'wishlist',
             default => 'other',
@@ -408,7 +409,7 @@ class ProfileController extends Controller
                 ? '/browse?' . http_build_query(['title' => $data['book'], 'author' => $data['author']])
                 : '/browse',
             'swap_accepted', 'swap_declined', 'swap_unavailable', 'swap_picked', 'swap_choice_declined',
-            'book_review', 'book_deleted' => '/dashboard',
+            'book_review', 'book_deleted', 'book_edited' => '/dashboard',
             default => null,
         };
     }

@@ -9,6 +9,7 @@ use App\Models\SwapRequest;
 use App\Models\User;
 use App\Models\Wishlist;
 use App\Notifications\BookDeletedByAdmin;
+use App\Notifications\BookEditedByAdmin;
 use App\Notifications\BookUnderReview;
 use App\Notifications\SwapAccepted;
 use App\Notifications\SwapDeclined;
@@ -16,6 +17,7 @@ use App\Support\LatvianCities;
 use App\Support\WorkKey;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class AdminController extends Controller
 {
@@ -205,6 +207,60 @@ class AdminController extends Controller
             $book->user->notify(new BookUnderReview($book, $request->reason));
         } catch (\Exception $e) {}
         return response()->json(['status' => 'UnderReview']);
+    }
+
+    // admins labo grāmatas datus (nepareizs nosaukums, neatbilstošs apraksts vai vāks)
+    // statusu nemaina - to vada apmaiņas
+    public function updateBook(Request $request, Book $book)
+    {
+        $request->merge([
+            'title' => Book::pascal($request->input('title')),
+            'author' => Book::pascal($request->input('author')),
+        ]);
+
+        $data = $request->validate([
+            ...Book::rules(),
+            'reason' => ['required', 'string', 'max:500'],
+            'remove_cover' => ['boolean'],
+        ], Book::messages());
+
+        $book->fill(collect($data)->only(['title', 'author', 'genre', 'language', 'condition', 'description'])->all());
+        $changes = array_keys($book->getDirty());
+
+        // īpašniekam nevar sanākt divas vienādas grāmatas
+        if ($book->isDirty('title') || $book->isDirty('author')) {
+            $key = WorkKey::isLinked($book) ? $book->work_key : WorkKey::find($book->title, $book->author);
+            if (Book::ownerHas($book->user_id, $key, $book->id)) {
+                return response()->json(['message' => 'The owner already has this book in their library.'], 422);
+            }
+        }
+
+        $oldCover = null;
+        if ($request->boolean('remove_cover') && $book->cover_image) {
+            $oldCover = $book->cover_image;
+            $book->cover_image = null;
+            $changes[] = 'cover';
+        }
+
+        if (!$changes) {
+            return response()->json(['message' => 'Nothing was changed.'], 422);
+        }
+
+        $oldTitle = $book->getOriginal('title');
+        $book->save();
+
+        if ($oldCover) {
+            Storage::disk('public')->delete($oldCover);
+        }
+
+        $name = $oldTitle === $book->title ? $book->title : "{$oldTitle} → {$book->title}";
+        $this->log($request, 'edit_book', 'book', $book->id, $name, $request->reason . ' (' . implode(', ', $changes) . ')');
+
+        try {
+            $book->user?->notify(new BookEditedByAdmin($book, $request->reason, $changes));
+        } catch (\Exception $e) {}
+
+        return response()->json(['changes' => $changes]);
     }
 
     public function unreviewBook(Request $request, Book $book)

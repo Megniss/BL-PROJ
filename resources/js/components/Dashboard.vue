@@ -202,24 +202,20 @@
               <label for="book-genre" class="form-label fw-semibold">{{ t('modal.fieldGenre') }}</label>
               <select id="book-genre" v-model="form.genre" class="form-select" required>
                 <option value="">{{ t('modal.selectGenre') }}</option>
-                <option>Romāns</option><option>Dzeja</option><option>Zinātne</option>
-                <option>Vēsture</option><option>Klasika</option><option>Bērnu grāmatas</option>
-                <option>Fantāzija</option><option>Detektīvs</option><option>Trillenis</option>
-                <option>Romantika</option><option>Piedzīvojumi</option><option>Biogrāfija</option>
-                <option>Pašpalīdzība</option><option>Filozofija</option><option>Cits</option>
+                <option v-for="g in GENRES" :key="g">{{ g }}</option>
               </select>
             </div>
             <div class="col-6">
               <label for="book-language" class="form-label fw-semibold">{{ t('modal.fieldLang') }}</label>
               <select id="book-language" v-model="form.language" class="form-select" required>
                 <option value="">{{ t('modal.selectLang') }}</option>
-                <option>Latviešu</option><option>English</option><option>Русский</option>
+                <option v-for="l in LANGUAGES" :key="l">{{ l }}</option>
               </select>
             </div>
             <div class="col-6">
               <label for="book-condition" class="form-label fw-semibold">{{ t('modal.fieldCond') }}</label>
               <select id="book-condition" v-model="form.condition" class="form-select" required>
-                <option>New</option><option>Good</option><option>Fair</option><option>Worn</option>
+                <option v-for="c in CONDITIONS" :key="c">{{ c }}</option>
               </select>
             </div>
             <div class="col-12">
@@ -335,6 +331,7 @@ import axios from 'axios'
 import { authStore, updateUser } from '../authStore.js'
 import { coverColor } from '../coverColor.js'
 import { conditionClass } from '../conditionClass.js'
+import { GENRES, LANGUAGES, CONDITIONS } from '../bookOptions.js'
 import { showToast } from '../toast.js'
 import langMixin from '../langMixin.js'
 import AppNavbar from './AppNavbar.vue'
@@ -351,6 +348,7 @@ export default {
 
   data() {
     return {
+      GENRES, LANGUAGES, CONDITIONS,
       authStore,
       books: [],
       incoming: [],
